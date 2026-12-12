@@ -1,0 +1,17 @@
+[package]
+name = "bsys-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "bsys-cli"
+path = "src/main.rs"
+
+[dependencies]
+bsys-core = { path = "../bsys-core" }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+clap = { version = "4", features = ["derive"] }
+anyhow = "1"
