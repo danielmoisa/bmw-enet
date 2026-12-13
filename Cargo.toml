@@ -1,12 +1,12 @@
 [package]
-name = "b-sys"
+name = "bmw-enet"
 version = "0.1.0"
 edition = "2024"
 
 [dependencies]
 
 [workspace]
-members = ["crates/bsys-core", "crates/bsys-cli"]
+members = ["crates/core", "crates/cli"]
 resolver = "2"
 
 [workspace.package]

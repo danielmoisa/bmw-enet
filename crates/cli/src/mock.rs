@@ -4,8 +4,8 @@
 //! CLI at it, e.g. `cargo run -p obd-cli -- mock-server` in one shell and
 //! `cargo run -p obd-cli -- live --pid 0x0C` in another.
 
-use bsys_core::transport::TcpTransport;
-use bsys_core::doip::{DiagnosticMessage, RoutingActivationResponse, payload_type};
+use bmw_enet_core::transport::TcpTransport;
+use bmw_enet_core::doip::{DiagnosticMessage, RoutingActivationResponse, payload_type};
 use tokio::net::TcpListener;
 
 pub async fn run(bind: &str, tester: u16, target: u16) -> anyhow::Result<()> {
@@ -28,7 +28,7 @@ async fn serve(transport: &mut TcpTransport, tester: u16, target: u16) -> anyhow
     loop {
         let frame = match transport.recv_frame().await {
             Ok(frame) => frame,
-            Err(bsys_core::Error::ConnectionClosed) => return Ok(()),
+            Err(bmw_enet_core::Error::ConnectionClosed) => return Ok(()),
             Err(err) => return Err(err.into()),
         };
 

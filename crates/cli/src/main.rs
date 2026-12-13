@@ -1,8 +1,8 @@
 mod mock;
 
 use anyhow::Context;
-use bsys_core::Session;
-use bsys_core::uds;
+use bmw_enet_core::Session;
+use bmw_enet_core::uds;
 use clap::{Args, Parser, Subcommand};
 use tokio::time::{Duration, sleep};
 
