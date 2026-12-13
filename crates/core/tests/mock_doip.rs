@@ -3,9 +3,11 @@
 //! These exercise the real TCP path, framing, routing activation and the
 //! diagnostic request/response loop without needing a car or adapter.
 
-use bsys_core::doip::{AliveCheckRequest, DiagnosticMessage, RoutingActivationResponse, payload_type};
-use bsys_core::transport::TcpTransport;
-use bsys_core::{Session, uds};
+use bmw_enet_core::doip::{
+    AliveCheckRequest, DiagnosticMessage, RoutingActivationResponse, payload_type,
+};
+use bmw_enet_core::transport::TcpTransport;
+use bmw_enet_core::{Session, uds};
 use tokio::net::TcpListener;
 
 const TESTER: u16 = 0x0E00;
