@@ -19,6 +19,9 @@ pub enum Error {
 
     #[error("connection closed by peer")]
     ConnectionClosed,
+
+    #[error("timed out waiting for a response")]
+    Timeout,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

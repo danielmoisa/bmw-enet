@@ -1,8 +1,8 @@
 //! A tiny local DoIP entity for development without a car.
 //!
 //! It answers routing activation, a few OBD PIDs, and DTC reads. Point the
-//! CLI at it, e.g. `cargo run -p obd-cli -- mock-server` in one shell and
-//! `cargo run -p obd-cli -- live --pid 0x0C` in another.
+//! CLI at it, e.g. `cargo run -p bmw-enet-cli -- mock-server` in one shell and
+//! `cargo run -p bmw-enet-cli -- live --pid 0x0C` in another.
 
 use bmw_enet_core::transport::TcpTransport;
 use bmw_enet_core::doip::{DiagnosticMessage, RoutingActivationResponse, payload_type};
