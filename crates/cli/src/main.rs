@@ -9,7 +9,10 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use tokio::time::{Duration, sleep};
 
 #[derive(Parser)]
-#[command(name = "cli", about = "Read-only OBD/UDS diagnostics over DoIP (ENET)")]
+#[command(
+    name = "cli",
+    about = "BMW - OBD/UDS diagnostics over DoIP/HSFZ (ENET)"
+)]
 struct Cli {
     /// Enable debug logging (or set RUST_LOG).
     #[arg(long, global = true)]
@@ -34,13 +37,13 @@ enum Command {
 /// Connection options shared by diagnostic commands.
 #[derive(Args, Clone)]
 struct Conn {
-    /// Entity address as host:port (default 127.0.0.1:13400, or :6801 with --proto bmw).
+    /// Entity address as host:port (default 127.0.0.1:13400, or :6801 with --protocol).
     #[arg(long)]
     host: Option<String>,
     /// Wire protocol to speak.
     #[arg(long, value_enum, default_value = "doip")]
-    proto: Proto,
-    /// Tester address in hex (default 0x0E00 for doip, 0x00 for bmw).
+    protocol: Protocol,
+    /// Tester address in hex (default 0x0E00 for doip, 0xF4 for bmw).
     #[arg(long, value_parser = parse_hex_u16)]
     tester: Option<u16>,
     /// Target address in hex (default 0x0001 for doip, 0xDF = broadcast for bmw).
@@ -50,11 +53,11 @@ struct Conn {
 
 /// The wire protocol spoken to the entity.
 #[derive(Clone, Copy, ValueEnum)]
-enum Proto {
-    /// ISO 13400 DoIP: real ENET/ISTA gear, routing activation, 2-byte addresses.
+enum Protocol {
+    /// ISO 13400 DoIP: routing activation, 2-byte addresses.
     Doip,
-    /// BMW gateway framing on TCP 6801: E-Sys "gateway URL", Fake Car, 1-byte addresses.
-    Bmw,
+    /// Gateway framing on TCP 6801:  1-byte addresses.
+    Hsfz,
 }
 
 /// Resolved connection options for one protocol.
@@ -66,8 +69,8 @@ struct Resolved {
 
 impl Conn {
     fn resolve(&self) -> anyhow::Result<Resolved> {
-        match self.proto {
-            Proto::Doip => Ok(Resolved {
+        match self.protocol {
+            Protocol::Doip => Ok(Resolved {
                 host: self
                     .host
                     .clone()
@@ -75,12 +78,12 @@ impl Conn {
                 tester: self.tester.unwrap_or(0x0E00),
                 target: self.target.unwrap_or(0x0001),
             }),
-            Proto::Bmw => {
-                let tester = self.tester.unwrap_or(0x0000);
+            Protocol::Hsfz => {
+                let tester = self.tester.unwrap_or(0x00F4);
                 let target = self.target.unwrap_or(hsfz::FUNCTIONAL_TARGET as u16);
                 if tester > 0xFF || target > 0xFF {
                     bail!(
-                        "--proto bmw uses 1-byte addresses (0x00-0xFF), got \
+                        "--protocol hsfz uses 1-byte addresses (0x00-0xFF), got \
                          tester=0x{tester:04X} target=0x{target:04X}"
                     );
                 }
@@ -100,24 +103,24 @@ impl Conn {
 /// A connected session, in whichever protocol the caller asked for.
 enum DiagSession {
     Doip(Session),
-    Bmw(hsfz::Session),
+    Hsfz(hsfz::Session),
 }
 
 impl DiagSession {
     async fn open(conn: &Conn) -> anyhow::Result<Self> {
         let r = conn.resolve()?;
-        match conn.proto {
-            Proto::Doip => {
+        match conn.protocol {
+            Protocol::Doip => {
                 let session = Session::connect(&r.host, r.tester, r.target)
                     .await
                     .with_context(|| format!("connecting to {}", r.host))?;
                 Ok(Self::Doip(session))
             }
-            Proto::Bmw => {
+            Protocol::Hsfz => {
                 let session = hsfz::Session::connect(&r.host, r.tester as u8, r.target as u8)
                     .await
                     .with_context(|| format!("connecting to {}", r.host))?;
-                Ok(Self::Bmw(session))
+                Ok(Self::Hsfz(session))
             }
         }
     }
@@ -126,7 +129,7 @@ impl DiagSession {
     async fn request(&mut self, uds: &[u8]) -> anyhow::Result<Bytes> {
         match self {
             Self::Doip(session) => Ok(session.request(uds).await?.data),
-            Self::Bmw(session) => Ok(session.request(uds).await?),
+            Self::Hsfz(session) => Ok(session.request(uds).await?),
         }
     }
 }
@@ -179,7 +182,7 @@ async fn run_routing(conn: Conn) -> anyhow::Result<()> {
             session.tester_address(),
             session.target_address()
         ),
-        DiagSession::Bmw(mut session) => {
+        DiagSession::Hsfz(mut session) => {
             let ident = session.ident().await?;
             println!(
                 "gateway: {ident} (tester=0x{:02X} target=0x{:02X})",
