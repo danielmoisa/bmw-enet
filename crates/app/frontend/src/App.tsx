@@ -3,6 +3,8 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 
 /** One fault as reported by `read_faults`. */
 interface Fault {
@@ -14,26 +16,7 @@ interface Fault {
   description: string | null;
 }
 
-type Invoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
-
-interface TauriWindow {
-  minimize(): Promise<void>;
-  toggleMaximize(): Promise<void>;
-  close(): Promise<void>;
-  startDragging(): Promise<void>;
-}
-
-const tauri = (
-  window as unknown as {
-    __TAURI__: {
-      core: { invoke: Invoke };
-      window: { getCurrentWindow(): TauriWindow };
-    };
-  }
-).__TAURI__;
-
-const invoke = tauri.core.invoke;
-const appWindow = tauri.window.getCurrentWindow();
+const appWindow = getCurrentWindow();
 
 const DEFAULT_STATUS = "enter connection details and press Connect";
 
@@ -64,6 +47,11 @@ function statusLabel(status: number): string {
 
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
+}
+
+/** Run a window op, surfacing failures in the console instead of silently dying. */
+function winOp(op: () => Promise<void>): void {
+  op().catch((e) => console.error("window op failed:", e));
 }
 
 export default function App() {
@@ -129,12 +117,12 @@ export default function App() {
 
   function titlebarDown(e: ReactPointerEvent<HTMLDivElement>): void {
     if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
-    void appWindow.startDragging();
+    winOp(() => appWindow.startDragging());
   }
 
   function titlebarDouble(e: ReactMouseEvent<HTMLDivElement>): void {
     if ((e.target as HTMLElement).closest("button")) return;
-    void appWindow.toggleMaximize();
+    winOp(() => appWindow.toggleMaximize());
   }
 
   const statusEl = (
@@ -164,21 +152,21 @@ export default function App() {
         <button
           className="tb"
           aria-label="Minimize"
-          onClick={() => void appWindow.minimize()}
+          onClick={() => winOp(() => appWindow.minimize())}
         >
           ─
         </button>
         <button
           className="tb"
           aria-label="Maximize"
-          onClick={() => void appWindow.toggleMaximize()}
+          onClick={() => winOp(() => appWindow.toggleMaximize())}
         >
           ▢
         </button>
         <button
           className="tb close"
           aria-label="Close"
-          onClick={() => void appWindow.close()}
+          onClick={() => winOp(() => appWindow.close())}
         >
           ✕
         </button>
