@@ -71,6 +71,36 @@ pub struct Dtc {
     pub status: u8,
 }
 
+/// A raw DTC record exactly as the module reports it: a 3-byte code and
+/// its status byte.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DtcRecord {
+    /// The three-byte fault code, e.g. `0x101410`.
+    pub code: u32,
+    /// UDS status byte: bit0 = present now, bit3 = stored, bit2 = pending.
+    pub status: u8,
+}
+
+/// Parse the payload of a UDS `0x19 0x02` response into raw records.
+///
+/// Layout: `0x59, 0x02, status_availability_mask, [code(3), status(1)]...`.
+pub fn parse_dtc_records(response: &[u8]) -> Vec<DtcRecord> {
+    if response.len() < 3
+        || response[0] != UDS_SERVICE_READ_DTC + 0x40
+        || response[1] != UDS_REPORT_DTC_BY_STATUS_MASK
+    {
+        return Vec::new();
+    }
+
+    response[3..]
+        .chunks_exact(4)
+        .map(|r| DtcRecord {
+            code: (r[0] as u32) << 16 | (r[1] as u32) << 8 | r[2] as u32,
+            status: r[3],
+        })
+        .collect()
+}
+
 /// Parse the payload of a UDS `0x19 0x02` response into DTCs.
 ///
 /// Layout: `0x59, 0x02, status_availability_mask, [DTC(3), status(1)]...`.
@@ -124,5 +154,34 @@ mod tests {
         assert_eq!(dtcs.len(), 1);
         assert_eq!(dtcs[0].code, "P0301");
         assert_eq!(dtcs[0].status, 0x2F);
+    }
+
+    #[test]
+    fn parses_raw_records() {
+        // BMW-style 6-digit codes keep their three bytes intact.
+        let resp = [
+            0x59, 0x02, 0xFF, //
+            0x10, 0x14, 0x10, 0x08, //
+            0x11, 0xA0, 0x31, 0x09,
+        ];
+        let records = parse_dtc_records(&resp);
+        assert_eq!(
+            records,
+            vec![
+                DtcRecord {
+                    code: 0x101410,
+                    status: 0x08
+                },
+                DtcRecord {
+                    code: 0x11A031,
+                    status: 0x09
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn raw_records_reject_wrong_response() {
+        assert!(parse_dtc_records(&[0x7F, 0x19, 0x31]).is_empty());
     }
 }
