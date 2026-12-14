@@ -1,5 +1,3 @@
-mod mock;
-
 use anyhow::{Context, bail};
 use bmw_enet_core::Session;
 use bmw_enet_core::hsfz;
@@ -30,8 +28,6 @@ enum Command {
     Live(LiveArgs),
     /// Read diagnostic trouble codes (UDS 0x19).
     ReadDtc(Conn),
-    /// Run a local mock DoIP server (no car required).
-    MockServer(MockArgs),
 }
 
 /// Connection options shared by diagnostic commands.
@@ -149,19 +145,6 @@ struct LiveArgs {
     interval_ms: u64,
 }
 
-#[derive(Args)]
-struct MockArgs {
-    /// Address to bind the mock server to.
-    #[arg(long, default_value = "127.0.0.1:13400")]
-    bind: String,
-    /// Tester logical address to hand back on routing activation.
-    #[arg(long, default_value = "0x0E00", value_parser = parse_hex_u16)]
-    tester: u16,
-    /// Entity logical address to advertise.
-    #[arg(long, default_value = "0x0001", value_parser = parse_hex_u16)]
-    target: u16,
-}
-
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
@@ -171,7 +154,6 @@ async fn main() -> anyhow::Result<()> {
         Command::Routing(conn) => run_routing(conn).await,
         Command::Live(args) => run_live(args).await,
         Command::ReadDtc(conn) => run_read_dtc(conn).await,
-        Command::MockServer(args) => mock::run(&args.bind, args.tester, args.target).await,
     }
 }
 

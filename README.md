@@ -55,7 +55,6 @@ cargo run -p bmw-enet-cli -- routing --host 127.0.0.1:13400
 | `routing` | Connect and identify the gateway (DoIP: routing activation; HSFZ: ident request) |
 | `live` | Poll an OBD-II PID (`--pid 0x0C` = RPM, `--count`, `--interval-ms`) |
 | `read-dtc` | Read DTCs (UDS `0x19 0x02`) from `--target` |
-| `mock-server` | Run a local DoIP entity — test the `doip` path with no car |
 
 Global flags: `--verbose` (debug logging, or set `RUST_LOG`), `--protocol doip|hsfz`,
 `--host`, `--tester`, `--target` (hex, e.g. `0x12`).
