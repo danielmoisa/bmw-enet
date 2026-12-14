@@ -5,6 +5,8 @@ use bmw_enet_core::hsfz;
 use bmw_enet_core::uds;
 use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
+use tauri::State;
+use tokio::sync::Mutex;
 
 /// One fault as the module reports it: 3-byte code plus status byte.
 #[derive(Debug, Serialize)]
@@ -34,64 +36,100 @@ fn describe(db: &Connection, addr: u16, code: u32) -> Option<String> {
     .ok()
 }
 
-/// Connect and identify the gateway: HSFZ ident string or DoIP routing activation.
-#[tauri::command]
-async fn connect(host: String, protocol: String, target: u16) -> Result<String, String> {
-    match protocol.as_str() {
-        "hsfz" => {
-            if target > 0xFF {
-                return Err(format!("hsfz targets are one byte, got 0x{target:04X}"));
+/// A live connection to the car, held between `connect` and `disconnect`.
+enum DiagSession {
+    Doip(DoipSession),
+    Hsfz(hsfz::Session),
+}
+
+impl DiagSession {
+    async fn open(host: &str, protocol: &str, target: u16) -> Result<Self, String> {
+        match protocol {
+            "hsfz" => {
+                if target > 0xFF {
+                    return Err(format!("hsfz targets are one byte, got 0x{target:04X}"));
+                }
+                hsfz::Session::connect(host, 0xF4, target as u8)
+                    .await
+                    .map(Self::Hsfz)
+                    .map_err(|e| e.to_string())
             }
-            let mut session = hsfz::Session::connect(&host, 0xF4, target as u8)
+            "doip" => DoipSession::connect(host, 0x0E00, target)
                 .await
-                .map_err(|e| e.to_string())?;
-            let ident = session.ident().await.map_err(|e| e.to_string())?;
-            Ok(format!("gateway: {ident}"))
+                .map(Self::Doip)
+                .map_err(|e| e.to_string()),
+            other => Err(format!("unknown protocol: {other}")),
         }
-        "doip" => {
-            let session = DoipSession::connect(&host, 0x0E00, target)
+    }
+
+    async fn request(&mut self, request: &[u8]) -> Result<Vec<u8>, String> {
+        match self {
+            Self::Doip(s) => s
+                .request(request)
                 .await
-                .map_err(|e| e.to_string())?;
-            Ok(format!(
-                "routing activated: tester=0x{:04X} target=0x{:04X}",
-                session.tester_address(),
-                session.target_address()
-            ))
+                .map(|m| m.data.to_vec())
+                .map_err(|e| e.to_string()),
+            Self::Hsfz(s) => s
+                .request(request)
+                .await
+                .map(|b| b.to_vec())
+                .map_err(|e| e.to_string()),
         }
-        other => Err(format!("unknown protocol: {other}")),
     }
 }
 
-/// Read DTCs from one module (UDS `0x19 0x02`).
+/// The one active session (Fake Car allows a single tester at a time).
+#[derive(Default)]
+struct SessionState {
+    session: Option<DiagSession>,
+    /// ECU diagnostic address of the connected target (low byte), for lookups.
+    addr: u16,
+}
+
+#[derive(Default)]
+struct AppState {
+    conn: Mutex<SessionState>,
+}
+
+/// Connect and identify the gateway; the session stays open until `disconnect`.
 #[tauri::command]
-async fn read_faults(host: String, protocol: String, target: u16) -> Result<Vec<Fault>, String> {
-    let request = uds::uds_report_dtcs();
-    // Low byte of the target = ECU diagnostic address (0x12 = DME, …).
-    let addr = target & 0xFF;
+async fn connect(
+    state: State<'_, AppState>,
+    host: String,
+    protocol: String,
+    target: u16,
+) -> Result<String, String> {
+    let mut session = DiagSession::open(&host, &protocol, target).await?;
+    let info = match &mut session {
+        DiagSession::Doip(s) => format!(
+            "routing activated: tester=0x{:04X} target=0x{:04X}",
+            s.tester_address(),
+            s.target_address()
+        ),
+        DiagSession::Hsfz(s) => {
+            let ident = s.ident().await.map_err(|e| e.to_string())?;
+            format!("gateway: {ident}")
+        }
+    };
+
+    let mut guard = state.conn.lock().await;
+    guard.session = Some(session);
+    guard.addr = target & 0xFF;
+    Ok(info)
+}
+
+/// Read DTCs from the connected module (UDS `0x19 0x02`).
+#[tauri::command]
+async fn read_faults(state: State<'_, AppState>) -> Result<Vec<Fault>, String> {
+    let mut guard = state.conn.lock().await;
+    let addr = guard.addr;
+    let session = guard
+        .session
+        .as_mut()
+        .ok_or_else(|| "not connected — press Connect first".to_string())?;
     let codes = open_codes();
 
-    let data = match protocol.as_str() {
-        "hsfz" => {
-            if target > 0xFF {
-                return Err(format!("hsfz targets are one byte, got 0x{target:04X}"));
-            }
-            let mut session = hsfz::Session::connect(&host, 0xF4, target as u8)
-                .await
-                .map_err(|e| e.to_string())?;
-            session.request(&request).await.map_err(|e| e.to_string())?
-        }
-        "doip" => {
-            let mut session = DoipSession::connect(&host, 0x0E00, target)
-                .await
-                .map_err(|e| e.to_string())?;
-            session
-                .request(&request)
-                .await
-                .map_err(|e| e.to_string())?
-                .data
-        }
-        other => return Err(format!("unknown protocol: {other}")),
-    };
+    let data = session.request(&uds::uds_report_dtcs()).await?;
 
     Ok(uds::parse_dtc_records(&data)
         .into_iter()
@@ -103,9 +141,17 @@ async fn read_faults(host: String, protocol: String, target: u16) -> Result<Vec<
         .collect())
 }
 
+/// Close the session; only then can the UI return to the connect screen.
+#[tauri::command]
+async fn disconnect(state: State<'_, AppState>) -> Result<(), String> {
+    state.conn.lock().await.session = None;
+    Ok(())
+}
+
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![connect, read_faults])
+        .manage(AppState::default())
+        .invoke_handler(tauri::generate_handler![connect, read_faults, disconnect])
         .run(tauri::generate_context!())
         .expect("error while running bmw-enet-app");
 }

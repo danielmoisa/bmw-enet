@@ -1,4 +1,8 @@
-import { useState } from "react";
+import {
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 
 /** One fault as reported by `read_faults`. */
 interface Fault {
@@ -12,9 +16,26 @@ interface Fault {
 
 type Invoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
 
-const invoke = (
-  window as unknown as { __TAURI__: { core: { invoke: Invoke } } }
-).__TAURI__.core.invoke;
+interface TauriWindow {
+  minimize(): Promise<void>;
+  toggleMaximize(): Promise<void>;
+  close(): Promise<void>;
+  startDragging(): Promise<void>;
+}
+
+const tauri = (
+  window as unknown as {
+    __TAURI__: {
+      core: { invoke: Invoke };
+      window: { getCurrentWindow(): TauriWindow };
+    };
+  }
+).__TAURI__;
+
+const invoke = tauri.core.invoke;
+const appWindow = tauri.window.getCurrentWindow();
+
+const DEFAULT_STATUS = "enter connection details and press Connect";
 
 function parseTarget(value: string): number {
   const text = value.trim();
@@ -47,13 +68,12 @@ function errText(e: unknown): string {
 
 export default function App() {
   // Screen 1: connect · Screen 2: faults (descriptions from data/dtc.sqlite).
+  // The only way back to screen 1 is Disconnect — the session must end first.
   const [screen, setScreen] = useState<"connect" | "faults">("connect");
   const [host, setHost] = useState("172.25.224.1:6801");
   const [protocol, setProtocol] = useState("hsfz");
   const [target, setTarget] = useState("0x12");
-  const [status, setStatus] = useState(
-    "enter connection details and press Connect",
-  );
+  const [status, setStatus] = useState(DEFAULT_STATUS);
   const [isError, setIsError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [faults, setFaults] = useState<Fault[]>([]);
@@ -70,7 +90,7 @@ export default function App() {
       });
       setStatus(info);
       setScreen("faults");
-      await loadFaults(targetNum);
+      await loadFaults();
     } catch (e) {
       setStatus(`error: ${errText(e)}`);
       setIsError(true);
@@ -79,21 +99,16 @@ export default function App() {
     }
   }
 
-  async function loadFaults(targetNum?: number): Promise<void> {
+  async function loadFaults(): Promise<void> {
     setBusy(true);
     setIsError(false);
     try {
-      const t = targetNum ?? parseTarget(target);
-      const list = await invoke<Fault[]>("read_faults", {
-        host: host.trim(),
-        protocol,
-        target: t,
-      });
+      const list = await invoke<Fault[]>("read_faults");
       setFaults(list);
       setStatus(
         list.length === 0
           ? "no DTCs reported by this module"
-          : `${list.length} fault(s) from target 0x${t.toString(16).toUpperCase()}`,
+          : `${list.length} fault(s) from target ${target.toUpperCase()}`,
       );
     } catch (e) {
       setStatus(`error: ${errText(e)}`);
@@ -103,96 +118,158 @@ export default function App() {
     }
   }
 
+  async function disconnect(): Promise<void> {
+    await invoke("disconnect");
+    // Leave no data from the session behind on the connect screen.
+    setFaults([]);
+    setStatus(DEFAULT_STATUS);
+    setIsError(false);
+    setScreen("connect");
+  }
+
+  function titlebarDown(e: ReactPointerEvent<HTMLDivElement>): void {
+    if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
+    void appWindow.startDragging();
+  }
+
+  function titlebarDouble(e: ReactMouseEvent<HTMLDivElement>): void {
+    if ((e.target as HTMLElement).closest("button")) return;
+    void appWindow.toggleMaximize();
+  }
+
+  const statusEl = (
+    <p
+      className={[
+        "status",
+        isError ? "error" : "",
+        screen === "connect" ? "center" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    >
+      {status}
+    </p>
+  );
+
   return (
     <div>
-      <header>
-        <h1>bmw-enet</h1>
-        <span className="subtitle">read-only OBD/UDS diagnostics</span>
-      </header>
+      <div
+        className="titlebar"
+        onPointerDown={titlebarDown}
+        onDoubleClick={titlebarDouble}
+      >
+        <span className="titlebar-title">
+          bmw-enet — read-only OBD/UDS diagnostics
+        </span>
+        <button
+          className="tb"
+          aria-label="Minimize"
+          onClick={() => void appWindow.minimize()}
+        >
+          ─
+        </button>
+        <button
+          className="tb"
+          aria-label="Maximize"
+          onClick={() => void appWindow.toggleMaximize()}
+        >
+          ▢
+        </button>
+        <button
+          className="tb close"
+          aria-label="Close"
+          onClick={() => void appWindow.close()}
+        >
+          ✕
+        </button>
+      </div>
 
       {screen === "connect" ? (
-        <section className="controls">
-          <label>
-            Host
-            <input
-              value={host}
-              onChange={(e) => setHost(e.target.value)}
-              spellCheck={false}
-            />
-          </label>
-          <label>
-            Protocol
-            <select
-              value={protocol}
-              onChange={(e) => setProtocol(e.target.value)}
-            >
-              <option value="hsfz">hsfz (TCP 6801, F-series)</option>
-              <option value="doip">doip (TCP 13400, G-series)</option>
-            </select>
-          </label>
-          <label>
-            Target
-            <input
-              value={target}
-              onChange={(e) => setTarget(e.target.value)}
-              spellCheck={false}
-            />
-          </label>
-          <button onClick={connect} disabled={busy}>
-            {busy ? "connecting…" : "Connect"}
-          </button>
+        <section className="connect">
+          <div className="controls">
+            <label>
+              Host
+              <input
+                value={host}
+                onChange={(e) => setHost(e.target.value)}
+                spellCheck={false}
+              />
+            </label>
+            <label>
+              Protocol
+              <select
+                value={protocol}
+                onChange={(e) => setProtocol(e.target.value)}
+              >
+                <option value="hsfz">hsfz (TCP 6801, F-series)</option>
+                <option value="doip">doip (TCP 13400, G-series)</option>
+              </select>
+            </label>
+            <label>
+              Target
+              <input
+                value={target}
+                onChange={(e) => setTarget(e.target.value)}
+                spellCheck={false}
+              />
+            </label>
+            <button onClick={connect} disabled={busy}>
+              {busy ? "connecting…" : "Connect"}
+            </button>
+          </div>
+          {statusEl}
         </section>
       ) : (
-        <section className="controls">
-          <span className="conn-summary">
-            {protocol} · {host} · target {target}
-          </span>
-          <div className="spacer" />
-          <button
-            className="secondary"
-            onClick={() => setScreen("connect")}
-            disabled={busy}
-          >
-            ← Change connection
-          </button>
-          <button onClick={() => loadFaults()} disabled={busy}>
-            {busy ? "reading…" : "↻ Read faults"}
-          </button>
-        </section>
-      )}
-
-      <p className={isError ? "status error" : "status"}>{status}</p>
-
-      {screen === "faults" && faults.length > 0 && (
-        <table>
-          <thead>
-            <tr>
-              <th>Code</th>
-              <th>Description</th>
-              <th>Status</th>
-              <th>Raw</th>
-            </tr>
-          </thead>
-          <tbody>
-            {faults.map((fault) => {
-              const present = (fault.status & 0x01) !== 0;
-              return (
-                <tr key={fault.code}>
-                  <td className={present ? "fault-present" : "fault-stored"}>
-                    {codeHex(fault.code)}
-                  </td>
-                  <td className={fault.description ? undefined : "muted"}>
-                    {fault.description || "—"}
-                  </td>
-                  <td>{statusLabel(fault.status)}</td>
-                  <td className="muted">
-                    0x{fault.status.toString(16).padStart(2, "0")}
-                  </td>
+        <div>
+          <section className="controls">
+            <span className="conn-summary">
+              {protocol} · {host} · target {target}
+            </span>
+            <div className="spacer" />
+            <button
+              className="secondary"
+              onClick={() => void disconnect()}
+              disabled={busy}
+            >
+              Disconnect
+            </button>
+            <button onClick={() => void loadFaults()} disabled={busy}>
+              {busy ? "reading…" : "↻ Read faults"}
+            </button>
+          </section>
+          {statusEl}
+          {faults.length > 0 && (
+            <table>
+              <thead>
+                <tr>
+                  <th>Code</th>
+                  <th>Description</th>
+                  <th>Status</th>
+                  <th>Raw</th>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
+              </thead>
+              <tbody>
+                {faults.map((fault) => {
+                  const present = (fault.status & 0x01) !== 0;
+                  return (
+                    <tr key={fault.code}>
+                      <td className={present ? "fault-present" : "fault-stored"}>
+                        {codeHex(fault.code)}
+                      </td>
+                      <td className={fault.description ? undefined : "muted"}>
+                        {fault.description || "—"}
+                      </td>
+                      <td>{statusLabel(fault.status)}</td>
+                      <td className="muted">
+                        0x{fault.status.toString(16).padStart(2, "0")}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
       )}
     </div>
   );
