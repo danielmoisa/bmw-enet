@@ -15,18 +15,18 @@ struct Fault {
     code: u32,
     /// UDS status byte: bit0 = present now, bit3 = stored, bit2 = pending.
     status: u8,
-    /// ISTA fault text for this code at this ECU, when `data/dtc.sqlite` exists.
+    /// Fault text for this code at this ECU, when `data/dtc.sqlite` exists.
     description: Option<String>,
 }
 
-/// Open the fault-text DB read-only (`data/dtc.sqlite`, see
-/// `scripts/build-dtc-db.sh`). Missing file = raw codes only.
+/// Open the fault-text DB read-only (`data/dtc.sqlite`).
+/// Missing file = raw codes only.
 fn open_codes() -> Option<Connection> {
     let path = std::env::var("BMW_ENET_DTC").unwrap_or_else(|_| "data/dtc.sqlite".into());
     Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()
 }
 
-/// ISTA fault text for (diagnostic address, code), via the primary-key index.
+/// Fault text for (diagnostic address, code), via the primary-key index.
 fn describe(db: &Connection, addr: u16, code: u32) -> Option<String> {
     db.query_row(
         "SELECT title_en FROM dtc WHERE addr=?1 AND code=?2",
@@ -221,20 +221,19 @@ struct FaultDocInfo {
 #[derive(Serialize)]
 struct FaultDetails {
     title_en: String,
-    title_de: Option<String>,
-    /// ISTA relevance of the fault (1 = relevant).
+    /// Relevance of the fault (1 = relevant).
     relevance: Option<i64>,
-    /// Safety-relevant flag from ISTA.
+    /// Safety-relevant flag.
     safety: bool,
-    /// ISTA false-fault (Scheinfehler) marker, if set.
+    /// False-fault (Scheinfehler) marker, if set.
     false_fault: Option<String>,
-    /// ISTA FKB fault-description texts (one per ECU variant, plain text).
+    /// FKB fault-description texts (one per ECU variant, plain text).
     prose: Vec<String>,
-    /// ISTA documents linked to this fault (doc number + kind).
+    /// Documents linked to this fault (doc number + kind).
     docs: Vec<FaultDocInfo>,
 }
 
-/// Offline detail view for one fault: titles, flags, ISTA prose and doc links.
+/// Offline detail view for one fault: titles, flags, prose and doc links.
 /// Works without a car — only needs `data/dtc.sqlite`.
 #[tauri::command]
 fn fault_details(target: u16, code: u32) -> Result<FaultDetails, String> {
@@ -242,18 +241,17 @@ fn fault_details(target: u16, code: u32) -> Result<FaultDetails, String> {
     let db =
         open_codes().ok_or_else(|| "fault database not found (data/dtc.sqlite)".to_string())?;
 
-    let (title_en, title_de, relevance, safety, false_fault) = db
+    let (title_en, relevance, safety, false_fault) = db
         .query_row(
-            "SELECT title_en, title_de, relevance, safety, scheinfehler \
+            "SELECT title_en, relevance, safety, scheinfehler \
              FROM dtc WHERE addr=?1 AND code=?2",
             (i64::from(addr), i64::from(code)),
             |r| {
                 Ok((
                     r.get::<_, String>(0)?,
-                    r.get::<_, Option<String>>(1)?,
-                    r.get::<_, Option<i64>>(2)?,
-                    r.get::<_, Option<i64>>(3)?.unwrap_or(0) != 0,
-                    r.get::<_, Option<String>>(4)?,
+                    r.get::<_, Option<i64>>(1)?,
+                    r.get::<_, Option<i64>>(2)?.unwrap_or(0) != 0,
+                    r.get::<_, Option<String>>(3)?,
                 ))
             },
         )
@@ -278,12 +276,13 @@ fn fault_details(target: u16, code: u32) -> Result<FaultDetails, String> {
     };
 
     let prose = {
-        // ISTA stores one FKB text per ECU variant — near-identical wording.
+        // One FKB text per ECU variant — near-identical wording.
         // Show a single representative; the doc chips list the variants.
+        // `dtc_doc.body_id` points at the deduplicated row in `dtc_prose`.
         let mut stmt = db
             .prepare(
                 "SELECT p.body FROM dtc_doc d \
-                 JOIN dtc_prose p ON p.content = d.content \
+                 JOIN dtc_prose p ON p.content = d.body_id \
                  WHERE d.addr=?1 AND d.code=?2 ORDER BY d.docnumber LIMIT 1",
             )
             .map_err(|e| e.to_string())?;
@@ -295,7 +294,6 @@ fn fault_details(target: u16, code: u32) -> Result<FaultDetails, String> {
 
     Ok(FaultDetails {
         title_en,
-        title_de,
         relevance,
         safety,
         false_fault,

@@ -17,8 +17,8 @@ protocol depends on the car's era:
 | Newer (~2016+) | G/i-series (G20, G30, G80, G05…) | DoIP (`--protocol doip`) | TCP 13400 |
 
 Older cars only speak HSFZ, newer cars speak the ISO standard, and cars in the
-transition period may support both. E-Sys/ISTA don't make you choose — they
-search both ports and connect to whatever answers.
+transition period may support both. The dealer tooling doesn't make you choose —
+it searches both ports and connects to whatever answers.
 
 - `--protocol doip` (default) — ISO 13400: routing activation, 2-byte addresses, port 13400
 - `--protocol hsfz` — HSFZ: connect and go, 1-byte addresses, port 6801

@@ -223,8 +223,8 @@ async fn run_read_dtc(conn: Conn) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Fault texts from a local ISTA extract (`data/dtc.sqlite`, see
-/// `scripts/build-dtc-db.sh`). Missing file = raw codes only.
+/// Fault texts from a local extract (`data/dtc.sqlite`).
+/// Missing file = raw codes only.
 fn open_codes() -> Option<rusqlite::Connection> {
     let path = std::env::var("BMW_ENET_DTC").unwrap_or_else(|_| "data/dtc.sqlite".into());
     rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()

@@ -14,7 +14,7 @@ interface Fault {
   code: number;
   /** UDS status byte: bit0 present, bit2 pending, bit3 stored. */
   status: number;
-  /** ISTA fault text, null when data/dtc.sqlite is absent. */
+  /** Fault text, null when data/dtc.sqlite is absent. */
   description: string | null;
 }
 
@@ -29,7 +29,7 @@ interface VehicleInfo {
   mac: string | null;
 }
 
-/** ISTA document linked to a fault (`fault_details`). */
+/** Document linked to a fault (`fault_details`). */
 interface FaultDocInfo {
   docnumber: string | null;
   infotype: string | null;
@@ -38,7 +38,6 @@ interface FaultDocInfo {
 /** Offline detail view for one fault (`fault_details`). */
 interface FaultDetails {
   title_en: string;
-  title_de: string | null;
   relevance: number | null;
   safety: boolean;
   false_fault: string | null;
@@ -390,11 +389,6 @@ export default function App() {
                                   {details.false_fault && (
                                     <span className="badge">
                                       false fault: {details.false_fault}
-                                    </span>
-                                  )}
-                                  {details.title_de && (
-                                    <span className="badge de">
-                                      {details.title_de}
                                     </span>
                                   )}
                                 </div>

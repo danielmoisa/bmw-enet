@@ -21,7 +21,6 @@ body {
 
 body {
   margin: 0;
-  padding: 12px; /* room around the window panel for its shadow */
   overflow: hidden;
   background: transparent; /* rounded corners reveal the desktop */
   color: var(--text);
@@ -309,10 +308,6 @@ tbody tr {
 .badge.danger {
   color: var(--present);
   border-color: var(--present);
-}
-
-.badge.de {
-  color: var(--text);
 }
 
 .prose {
