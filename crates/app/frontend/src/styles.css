@@ -14,20 +14,41 @@
   box-sizing: border-box;
 }
 
+html,
+body {
+  height: 100%;
+}
+
 body {
   margin: 0;
-  padding: 1.25rem 1.5rem;
+  overflow: hidden; /* only <main> scrolls; the titlebar stays pinned */
   background: var(--bg);
   color: var(--text);
   font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
+/* React mounts here (#root) — this is the flex column: titlebar + main. */
+#root {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* The one scrollbar: scrolling content area below the fixed titlebar. */
+main {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 1.25rem 1.5rem;
+}
+
 /* Custom titlebar (window has decorations: false). */
 .titlebar {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   height: 34px;
-  margin: -1.25rem -1.5rem 1.25rem;
   padding-left: 0.9rem;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
@@ -165,6 +186,39 @@ button.secondary {
   color: var(--present);
 }
 
+.vehicle {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.8rem 1rem;
+  margin-bottom: 1rem;
+  display: flex;
+  align-items: baseline;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+}
+
+.vehicle-vin {
+  font-family: ui-monospace, monospace;
+  font-size: 1.15rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.vehicle-fields {
+  display: flex;
+  gap: 1.25rem;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.vehicle-fields b {
+  color: var(--text);
+  font-weight: 600;
+  margin-right: 0.3rem;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;
@@ -266,8 +320,6 @@ tbody tr {
   font: 0.85rem/1.55 ui-monospace, "Cascadia Code", monospace;
   white-space: pre-wrap;
   color: var(--text);
-  max-height: 340px;
-  overflow-y: auto;
 }
 
 .docs {

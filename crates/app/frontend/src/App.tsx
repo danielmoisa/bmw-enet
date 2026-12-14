@@ -18,6 +18,17 @@ interface Fault {
   description: string | null;
 }
 
+/** Vehicle identity decoded from the gateway ident / DID 0xF190 (`connect`). */
+interface VehicleInfo {
+  vin: string | null;
+  wmi: string | null;
+  vds: string | null;
+  year: number | null;
+  plant: string | null;
+  serial: string | null;
+  mac: string | null;
+}
+
 /** ISTA document linked to a fault (`fault_details`). */
 interface FaultDocInfo {
   docnumber: string | null;
@@ -84,6 +95,7 @@ export default function App() {
   const [isError, setIsError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [faults, setFaults] = useState<Fault[]>([]);
+  const [vehicle, setVehicle] = useState<VehicleInfo | null>(null);
   const [expanded, setExpanded] = useState<number | null>(null);
   const [details, setDetails] = useState<FaultDetails | null>(null);
   const [detailsErr, setDetailsErr] = useState("");
@@ -94,12 +106,13 @@ export default function App() {
     setIsError(false);
     try {
       const targetNum = parseTarget(target);
-      const info = await invoke<string>("connect", {
+      const info = await invoke<VehicleInfo>("connect", {
         host: host.trim(),
         protocol,
         target: targetNum,
       });
-      setStatus(info);
+      setVehicle(info);
+      setStatus(info.vin ? `VIN ${info.vin}` : "connected");
       setScreen("faults");
       await loadFaults();
     } catch (e) {
@@ -133,6 +146,7 @@ export default function App() {
     await invoke("disconnect");
     // Leave no data from the session behind on the connect screen.
     setFaults([]);
+    setVehicle(null);
     setStatus(DEFAULT_STATUS);
     setIsError(false);
     setExpanded(null);
@@ -196,14 +210,14 @@ export default function App() {
   );
 
   return (
-    <div>
+    <>
       <div
         className="titlebar"
         onPointerDown={titlebarDown}
         onDoubleClick={titlebarDouble}
       >
         <span className="titlebar-title">
-          bmw-enet — read-only OBD/UDS diagnostics
+          bmw-enet - OBD/UDS diagnostics
         </span>
         <button
           className="tb"
@@ -229,7 +243,7 @@ export default function App() {
       </div>
 
       {screen === "connect" ? (
-        <section className="connect">
+        <main className="connect">
           <div className="controls">
             <label>
               Host
@@ -262,9 +276,9 @@ export default function App() {
             </button>
           </div>
           {statusEl}
-        </section>
+        </main>
       ) : (
-        <div>
+        <main>
           <section className="controls">
             <span className="conn-summary">
               {protocol} · {host} · target {target}
@@ -282,6 +296,40 @@ export default function App() {
             </button>
           </section>
           {statusEl}
+          {vehicle && (
+            <section className="vehicle">
+              <div className="vehicle-vin">
+                {vehicle.vin || "VIN unknown"}
+              </div>
+              <div className="vehicle-fields">
+                {vehicle.wmi && (
+                  <span>
+                    <b>WMI</b> {vehicle.wmi}
+                  </span>
+                )}
+                {vehicle.year && (
+                  <span>
+                    <b>Year</b> {vehicle.year}
+                  </span>
+                )}
+                {vehicle.plant && (
+                  <span>
+                    <b>Plant</b> {vehicle.plant}
+                  </span>
+                )}
+                {vehicle.serial && (
+                  <span>
+                    <b>Serial</b> {vehicle.serial}
+                  </span>
+                )}
+                {vehicle.mac && (
+                  <span>
+                    <b>MAC</b> {vehicle.mac}
+                  </span>
+                )}
+              </div>
+            </section>
+          )}
           {faults.length > 0 && (
             <table>
               <thead>
@@ -383,8 +431,8 @@ export default function App() {
               </tbody>
             </table>
           )}
-        </div>
+        </main>
       )}
-    </div>
+    </>
   );
 }

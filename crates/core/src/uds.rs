@@ -27,6 +27,34 @@ pub fn uds_report_dtcs() -> Bytes {
     ])
 }
 
+/// UDS service: read data by identifier.
+pub const UDS_SERVICE_READ_DID: u8 = 0x22;
+
+/// Build a UDS "read data by identifier" request (service 0x22).
+pub fn uds_read_did(id: u16) -> Bytes {
+    Bytes::from(vec![UDS_SERVICE_READ_DID, (id >> 8) as u8, id as u8])
+}
+
+/// Parse an ASCII DID response such as 0xF190 (VIN).
+///
+/// Response layout: `0x62, id_hi, id_lo, ascii…`.
+pub fn parse_did_ascii(response: &[u8], id: u16) -> Option<String> {
+    if response.len() < 4
+        || response[0] != UDS_SERVICE_READ_DID + 0x40
+        || response[1] != (id >> 8) as u8
+        || response[2] != id as u8
+    {
+        return None;
+    }
+    let raw = &response[3..];
+    let end = raw
+        .iter()
+        .position(|b| !b.is_ascii() || *b == 0)
+        .unwrap_or(raw.len());
+    let text = String::from_utf8_lossy(&raw[..end]).trim().to_string();
+    (!text.is_empty()).then_some(text)
+}
+
 /// Decode engine RPM (PID 0x0C) from a raw OBD response.
 ///
 /// Response layout: `0x41, 0x0C, A, B`; formula `((A * 256) + B) / 4`.
@@ -183,5 +211,14 @@ mod tests {
     #[test]
     fn raw_records_reject_wrong_response() {
         assert!(parse_dtc_records(&[0x7F, 0x19, 0x31]).is_empty());
+    }
+
+    #[test]
+    fn parses_ascii_did_vin() {
+        let resp = [0x62, 0xF1, 0x90, b'W', b'B', b'A', b'K', b'P', b'9', 0x00];
+        assert_eq!(parse_did_ascii(&resp, 0xF190), Some("WBAKP9".into()));
+        // Wrong DID / negative response -> None.
+        assert_eq!(parse_did_ascii(&resp, 0xF191), None);
+        assert_eq!(parse_did_ascii(&[0x7F, 0x22, 0x31], 0xF190), None);
     }
 }

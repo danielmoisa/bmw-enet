@@ -91,26 +91,90 @@ struct AppState {
     conn: Mutex<SessionState>,
 }
 
+/// Vehicle identity derived from the VIN (ISO 3779 positions).
+#[derive(Debug, Default, Serialize)]
+struct VehicleInfo {
+    vin: Option<String>,
+    /// World manufacturer identifier, positions 1-3 (e.g. `WBA`).
+    wmi: Option<String>,
+    /// Vehicle descriptor section, positions 4-9.
+    vds: Option<String>,
+    /// Model year decoded from position 10 (A = 2010 … Y = 2030).
+    year: Option<u16>,
+    /// Assembly plant code, position 11.
+    plant: Option<String>,
+    /// Serial number, positions 12-17.
+    serial: Option<String>,
+    /// Gateway MAC from the HSFZ ident string, when present.
+    mac: Option<String>,
+}
+
+impl VehicleInfo {
+    fn from_vin(vin: Option<String>) -> Self {
+        let (wmi, vds, year, plant, serial) = match vin.as_deref() {
+            Some(v) if v.len() == 17 && v.is_ascii() => (
+                Some(v[0..3].to_string()),
+                Some(v[3..9].to_string()),
+                decode_vin_year(v.as_bytes()[9]),
+                Some(v[10..11].to_string()),
+                Some(v[11..17].to_string()),
+            ),
+            _ => (None, None, None, None, None),
+        };
+        Self {
+            vin,
+            wmi,
+            vds,
+            year,
+            plant,
+            serial,
+            mac: None,
+        }
+    }
+}
+
+/// ISO 3779 year codes: A = 2010 … Y = 2030 (I, O, Q, U, Z unused).
+fn decode_vin_year(code: u8) -> Option<u16> {
+    const YEARS: &[u8] = b"ABCDEFGHJKLMNPRSTVWXY";
+    let idx = YEARS.iter().position(|&c| c == code)?;
+    Some(2010 + idx as u16)
+}
+
+/// Pull an alphanumeric field out of an HSFZ ident string (`BMWVIN…`, `BMWMAC…`).
+fn ident_field(ident: &str, marker: &str) -> Option<String> {
+    let i = ident.find(marker)?;
+    let rest = &ident[i + marker.len()..];
+    let val: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+    (!val.is_empty()).then_some(val)
+}
+
 /// Connect and identify the gateway; the session stays open until `disconnect`.
+/// Returns the vehicle identity (VIN decoded from the gateway ident / DID 0xF190).
 #[tauri::command]
 async fn connect(
     state: State<'_, AppState>,
     host: String,
     protocol: String,
     target: u16,
-) -> Result<String, String> {
+) -> Result<VehicleInfo, String> {
     let mut session = DiagSession::open(&host, &protocol, target).await?;
-    let info = match &mut session {
-        DiagSession::Doip(s) => format!(
-            "routing activated: tester=0x{:04X} target=0x{:04X}",
-            s.tester_address(),
-            s.target_address()
-        ),
+
+    let mut info = match &mut session {
         DiagSession::Hsfz(s) => {
             let ident = s.ident().await.map_err(|e| e.to_string())?;
-            format!("gateway: {ident}")
+            let mut info = VehicleInfo::from_vin(ident_field(&ident, "BMWVIN"));
+            info.mac = ident_field(&ident, "BMWMAC").or_else(|| ident_field(&ident, "MAC"));
+            info
         }
+        DiagSession::Doip(_) => VehicleInfo::from_vin(None),
     };
+
+    // DoIP: read the standard VIN DID (0xF190) after routing activation.
+    if let DiagSession::Doip(s) = &mut session {
+        if let Ok(msg) = s.request(&uds::uds_read_did(0xF190)).await {
+            info = VehicleInfo::from_vin(uds::parse_did_ascii(&msg.data, 0xF190));
+        }
+    }
 
     let mut guard = state.conn.lock().await;
     guard.session = Some(session);
