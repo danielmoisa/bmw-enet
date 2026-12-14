@@ -263,6 +263,13 @@ tbody tr {
   color: var(--muted);
 }
 
+/* Sub-ECU list under the module name in the fault table. */
+.origin-sub {
+  color: var(--muted);
+  font-size: 0.75rem;
+  margin-top: 0.15rem;
+}
+
 /* Per-fault detail panel. */
 .link {
   background: transparent;

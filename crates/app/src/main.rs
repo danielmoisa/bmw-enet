@@ -17,6 +17,10 @@ struct Fault {
     status: u8,
     /// Fault text for this code at this ECU, when `data/dtc.sqlite` exists.
     description: Option<String>,
+    /// Module (ECU group) this fault is defined for, e.g. `g_motor`.
+    module: Option<String>,
+    /// Sub-ECU variants (comma-separated) carrying this fault, e.g. `mevd172`.
+    sub_ecus: Option<String>,
 }
 
 /// Open the fault-text DB read-only (`data/dtc.sqlite`).
@@ -34,6 +38,16 @@ fn describe(db: &Connection, addr: u16, code: u32) -> Option<String> {
         |row| row.get(0),
     )
     .ok()
+}
+
+/// Module + sub-ECU variants for (diagnostic address, code) from `dtc_origin`.
+fn origin(db: &Connection, addr: u16, code: u32) -> (Option<String>, Option<String>) {
+    db.query_row(
+        "SELECT module, sub_ecus FROM dtc_origin WHERE addr=?1 AND code=?2",
+        (i64::from(addr), i64::from(code)),
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .unwrap_or((None, None))
 }
 
 /// A live connection to the car, held between `connect` and `disconnect`.
@@ -197,10 +211,18 @@ async fn read_faults(state: State<'_, AppState>) -> Result<Vec<Fault>, String> {
 
     Ok(uds::parse_dtc_records(&data)
         .into_iter()
-        .map(|d| Fault {
-            code: d.code,
-            status: d.status,
-            description: codes.as_ref().and_then(|db| describe(db, addr, d.code)),
+        .map(|d| {
+            let (module, sub_ecus) = codes
+                .as_ref()
+                .map(|db| origin(db, addr, d.code))
+                .unwrap_or((None, None));
+            Fault {
+                code: d.code,
+                status: d.status,
+                description: codes.as_ref().and_then(|db| describe(db, addr, d.code)),
+                module,
+                sub_ecus,
+            }
         })
         .collect())
 }

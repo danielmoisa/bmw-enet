@@ -16,6 +16,10 @@ interface Fault {
   status: number;
   /** Fault text, null when data/dtc.sqlite is absent. */
   description: string | null;
+  /** Module (ECU group), e.g. `g_motor`. */
+  module: string | null;
+  /** Sub-ECU variants, comma-separated, e.g. `mevd172,s63tu_r0`. */
+  sub_ecus: string | null;
 }
 
 /** Vehicle identity decoded from the gateway ident / DID 0xF190 (`connect`). */
@@ -335,6 +339,7 @@ export default function App() {
                 <tr>
                   <th>Code</th>
                   <th>Description</th>
+                  <th>Module / Sub-ECU</th>
                   <th>Status</th>
                   <th>Raw</th>
                   <th></th>
@@ -353,6 +358,20 @@ export default function App() {
                         <td className={fault.description ? undefined : "muted"}>
                           {fault.description || "—"}
                         </td>
+                        <td>
+                          {fault.module ? (
+                            <>
+                              <div>{fault.module}</div>
+                              {fault.sub_ecus && (
+                                <div className="origin-sub">
+                                  {fault.sub_ecus}
+                                </div>
+                              )}
+                            </>
+                          ) : (
+                            <span className="muted">—</span>
+                          )}
+                        </td>
                         <td>{statusLabel(fault.status)}</td>
                         <td className="muted">
                           0x{fault.status.toString(16).padStart(2, "0")}
@@ -368,7 +387,7 @@ export default function App() {
                       </tr>
                       {open && (
                         <tr className="detail-row">
-                          <td colSpan={5}>
+                          <td colSpan={6}>
                             {loadingDetails && <span className="muted">loading…</span>}
                             {detailsErr && (
                               <span className="fault-present">{detailsErr}</span>
