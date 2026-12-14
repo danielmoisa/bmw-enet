@@ -63,6 +63,10 @@ async function readFaults() {
       code.textContent = codeHex(fault.code);
       code.className = present ? "fault-present" : "fault-stored";
 
+      const desc = document.createElement("td");
+      desc.textContent = fault.description || "—";
+      if (!fault.description) desc.className = "muted";
+
       const statusCell = document.createElement("td");
       statusCell.textContent = statusLabel(fault.status);
 
@@ -70,7 +74,7 @@ async function readFaults() {
       raw.textContent = `0x${fault.status.toString(16).padStart(2, "0")}`;
       raw.className = "muted";
 
-      row.append(code, statusCell, raw);
+      row.append(code, desc, statusCell, raw);
       tbody.appendChild(row);
     }
 

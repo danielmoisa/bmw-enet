@@ -192,18 +192,61 @@ async fn run_live(args: LiveArgs) -> anyhow::Result<()> {
 }
 
 async fn run_read_dtc(conn: Conn) -> anyhow::Result<()> {
+    // Low byte of the target = ECU diagnostic address (0x12 = DME, …).
+    let addr = conn.resolve()?.target & 0xFF;
+    let codes = open_codes();
+
     let mut session = DiagSession::open(&conn).await?;
     let response = session.request(&uds::uds_report_dtcs()).await?;
 
-    let dtcs = uds::parse_dtcs(&response);
-    if dtcs.is_empty() {
+    let records = uds::parse_dtc_records(&response);
+    if records.is_empty() {
         println!("no DTCs reported");
-    } else {
-        for dtc in dtcs {
-            println!("{} (status 0x{:02X})", dtc.code, dtc.status);
+        return Ok(());
+    }
+
+    for r in records {
+        let hex = format!("{:06X}", r.code);
+        let title = codes.as_ref().and_then(|c| {
+            c.query_row(
+                "SELECT title_en FROM dtc WHERE addr=?1 AND code=?2",
+                (i64::from(addr), i64::from(r.code)),
+                |row| row.get::<_, String>(0),
+            )
+            .ok()
+        });
+        match title {
+            Some(t) => println!("{hex} ({}) — {t}", status_label(r.status)),
+            None => println!("{hex} ({})", status_label(r.status)),
         }
     }
     Ok(())
+}
+
+/// Fault texts from a local ISTA extract (`data/dtc.sqlite`, see
+/// `scripts/build-dtc-db.sh`). Missing file = raw codes only.
+fn open_codes() -> Option<rusqlite::Connection> {
+    let path = std::env::var("BMW_ENET_DTC").unwrap_or_else(|_| "data/dtc.sqlite".into());
+    rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()
+}
+
+/// UDS status byte as human flags: `present` = bit0, `pending` = bit2, `stored` = bit3.
+fn status_label(status: u8) -> String {
+    let mut bits = Vec::new();
+    if status & 0x01 != 0 {
+        bits.push("present");
+    }
+    if status & 0x04 != 0 {
+        bits.push("pending");
+    }
+    if status & 0x08 != 0 {
+        bits.push("stored");
+    }
+    if bits.is_empty() {
+        format!("0x{status:02X}")
+    } else {
+        format!("{}, 0x{status:02X}", bits.join("+"))
+    }
 }
 
 fn print_pid(pid: u8, data: &[u8]) {

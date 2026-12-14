@@ -48,6 +48,12 @@ cargo run -p bmw-enet-cli -- routing --host 127.0.0.1:13400
 
 `--host` defaults to `127.0.0.1:13400` for `doip` and `127.0.0.1:6801` for `hsfz`. 
 
+## Run the UI app
+
+```bash
+cargo run -q -p bmw-enet-app
+```
+
 ### Commands
 
 | Command | Description |

@@ -10,5 +10,6 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 bmw-enet-core = { path = "../core" }
 serde = { version = "1", features = ["derive"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
 tauri = { version = "2" }
 tokio = { workspace = true }
