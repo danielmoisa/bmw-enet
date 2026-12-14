@@ -148,10 +148,108 @@ async fn disconnect(state: State<'_, AppState>) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Serialize)]
+struct FaultDocInfo {
+    docnumber: Option<String>,
+    infotype: Option<String>,
+}
+
+#[derive(Serialize)]
+struct FaultDetails {
+    title_en: String,
+    title_de: Option<String>,
+    /// ISTA relevance of the fault (1 = relevant).
+    relevance: Option<i64>,
+    /// Safety-relevant flag from ISTA.
+    safety: bool,
+    /// ISTA false-fault (Scheinfehler) marker, if set.
+    false_fault: Option<String>,
+    /// ISTA FKB fault-description texts (one per ECU variant, plain text).
+    prose: Vec<String>,
+    /// ISTA documents linked to this fault (doc number + kind).
+    docs: Vec<FaultDocInfo>,
+}
+
+/// Offline detail view for one fault: titles, flags, ISTA prose and doc links.
+/// Works without a car — only needs `data/dtc.sqlite`.
+#[tauri::command]
+fn fault_details(target: u16, code: u32) -> Result<FaultDetails, String> {
+    let addr = target & 0xFF;
+    let db =
+        open_codes().ok_or_else(|| "fault database not found (data/dtc.sqlite)".to_string())?;
+
+    let (title_en, title_de, relevance, safety, false_fault) = db
+        .query_row(
+            "SELECT title_en, title_de, relevance, safety, scheinfehler \
+             FROM dtc WHERE addr=?1 AND code=?2",
+            (i64::from(addr), i64::from(code)),
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, Option<i64>>(2)?,
+                    r.get::<_, Option<i64>>(3)?.unwrap_or(0) != 0,
+                    r.get::<_, Option<String>>(4)?,
+                ))
+            },
+        )
+        .map_err(|_| format!("no entry for {code:06X} at address {addr:#04X}"))?;
+
+    let docs = {
+        let mut stmt = db
+            .prepare(
+                "SELECT docnumber, infotype FROM dtc_doc \
+                 WHERE addr=?1 AND code=?2 ORDER BY docnumber",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map((i64::from(addr), i64::from(code)), |r| {
+                Ok(FaultDocInfo {
+                    docnumber: r.get(0)?,
+                    infotype: r.get(1)?,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?
+    };
+
+    let prose = {
+        // ISTA stores one FKB text per ECU variant — near-identical wording.
+        // Show a single representative; the doc chips list the variants.
+        let mut stmt = db
+            .prepare(
+                "SELECT p.body FROM dtc_doc d \
+                 JOIN dtc_prose p ON p.content = d.content \
+                 WHERE d.addr=?1 AND d.code=?2 ORDER BY d.docnumber LIMIT 1",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map((i64::from(addr), i64::from(code)), |r| r.get::<_, String>(0))
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?
+    };
+
+    Ok(FaultDetails {
+        title_en,
+        title_de,
+        relevance,
+        safety,
+        false_fault,
+        prose,
+        docs,
+    })
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![connect, read_faults, disconnect])
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![
+            connect,
+            read_faults,
+            disconnect,
+            fault_details
+        ])
         .run(tauri::generate_context!())
         .expect("error while running bmw-enet-app");
 }

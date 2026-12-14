@@ -205,3 +205,87 @@ tbody tr {
 .muted {
   color: var(--muted);
 }
+
+/* Per-fault detail panel. */
+.link {
+  background: transparent;
+  border: none;
+  color: var(--accent);
+  font-weight: 500;
+  font-size: 0.85rem;
+  padding: 0.2rem 0.4rem;
+  cursor: pointer;
+}
+
+.link:hover:not(:disabled) {
+  filter: none;
+  text-decoration: underline;
+}
+
+.detail-row td {
+  background: #1a1d23;
+  border-top: 1px solid var(--border);
+}
+
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.badge {
+  padding: 0.15rem 0.55rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.badge.danger {
+  color: var(--present);
+  border-color: var(--present);
+}
+
+.badge.de {
+  color: var(--text);
+}
+
+.prose {
+  margin: 0;
+  padding: 0.75rem 0.9rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: 0.85rem/1.55 ui-monospace, "Cascadia Code", monospace;
+  white-space: pre-wrap;
+  color: var(--text);
+  max-height: 340px;
+  overflow-y: auto;
+}
+
+.docs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.doc {
+  padding: 0.15rem 0.5rem;
+  background: var(--panel);
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.detail-actions {
+  display: flex;
+  gap: 0.75rem;
+}

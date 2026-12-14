@@ -1,3 +1,4 @@
 /target
+/data
 crates/app/frontend/node_modules/
 crates/app/frontend/dist/

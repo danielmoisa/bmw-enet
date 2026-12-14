@@ -1,10 +1,12 @@
 import {
+  Fragment,
   useState,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { openUrl } from "@tauri-apps/plugin-opener";
 
 /** One fault as reported by `read_faults`. */
 interface Fault {
@@ -14,6 +16,23 @@ interface Fault {
   status: number;
   /** ISTA fault text, null when data/dtc.sqlite is absent. */
   description: string | null;
+}
+
+/** ISTA document linked to a fault (`fault_details`). */
+interface FaultDocInfo {
+  docnumber: string | null;
+  infotype: string | null;
+}
+
+/** Offline detail view for one fault (`fault_details`). */
+interface FaultDetails {
+  title_en: string;
+  title_de: string | null;
+  relevance: number | null;
+  safety: boolean;
+  false_fault: string | null;
+  prose: string[];
+  docs: FaultDocInfo[];
 }
 
 const appWindow = getCurrentWindow();
@@ -65,6 +84,10 @@ export default function App() {
   const [isError, setIsError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [faults, setFaults] = useState<Fault[]>([]);
+  const [expanded, setExpanded] = useState<number | null>(null);
+  const [details, setDetails] = useState<FaultDetails | null>(null);
+  const [detailsErr, setDetailsErr] = useState("");
+  const [loadingDetails, setLoadingDetails] = useState(false);
 
   async function connect(): Promise<void> {
     setBusy(true);
@@ -112,7 +135,40 @@ export default function App() {
     setFaults([]);
     setStatus(DEFAULT_STATUS);
     setIsError(false);
+    setExpanded(null);
+    setDetails(null);
     setScreen("connect");
+  }
+
+  async function toggleDetails(code: number): Promise<void> {
+    if (expanded === code) {
+      setExpanded(null);
+      setDetails(null);
+      return;
+    }
+    setExpanded(code);
+    setDetails(null);
+    setDetailsErr("");
+    setLoadingDetails(true);
+    try {
+      setDetails(
+        await invoke<FaultDetails>("fault_details", {
+          target: parseTarget(target),
+          code,
+        }),
+      );
+    } catch (e) {
+      setDetailsErr(errText(e));
+    } finally {
+      setLoadingDetails(false);
+    }
+  }
+
+  function searchOnline(code: number): void {
+    const q = encodeURIComponent(`BMW ${codeHex(code)} fault code`);
+    openUrl(`https://www.google.com/search?q=${q}`).catch((e) =>
+      console.error("openUrl failed:", e),
+    );
   }
 
   function titlebarDown(e: ReactPointerEvent<HTMLDivElement>): void {
@@ -234,24 +290,94 @@ export default function App() {
                   <th>Description</th>
                   <th>Status</th>
                   <th>Raw</th>
+                  <th></th>
                 </tr>
               </thead>
               <tbody>
                 {faults.map((fault) => {
                   const present = (fault.status & 0x01) !== 0;
+                  const open = expanded === fault.code;
                   return (
-                    <tr key={fault.code}>
-                      <td className={present ? "fault-present" : "fault-stored"}>
-                        {codeHex(fault.code)}
-                      </td>
-                      <td className={fault.description ? undefined : "muted"}>
-                        {fault.description || "—"}
-                      </td>
-                      <td>{statusLabel(fault.status)}</td>
-                      <td className="muted">
-                        0x{fault.status.toString(16).padStart(2, "0")}
-                      </td>
-                    </tr>
+                    <Fragment key={fault.code}>
+                      <tr>
+                        <td className={present ? "fault-present" : "fault-stored"}>
+                          {codeHex(fault.code)}
+                        </td>
+                        <td className={fault.description ? undefined : "muted"}>
+                          {fault.description || "—"}
+                        </td>
+                        <td>{statusLabel(fault.status)}</td>
+                        <td className="muted">
+                          0x{fault.status.toString(16).padStart(2, "0")}
+                        </td>
+                        <td>
+                          <button
+                            className="link"
+                            onClick={() => void toggleDetails(fault.code)}
+                          >
+                            {open ? "Hide ▲" : "Details ▼"}
+                          </button>
+                        </td>
+                      </tr>
+                      {open && (
+                        <tr className="detail-row">
+                          <td colSpan={5}>
+                            {loadingDetails && <span className="muted">loading…</span>}
+                            {detailsErr && (
+                              <span className="fault-present">{detailsErr}</span>
+                            )}
+                            {details && (
+                              <div className="detail">
+                                <div className="badges">
+                                  {details.safety && (
+                                    <span className="badge danger">
+                                      safety-relevant
+                                    </span>
+                                  )}
+                                  {details.relevance !== null && (
+                                    <span className="badge">
+                                      relevance {details.relevance}
+                                    </span>
+                                  )}
+                                  {details.false_fault && (
+                                    <span className="badge">
+                                      false fault: {details.false_fault}
+                                    </span>
+                                  )}
+                                  {details.title_de && (
+                                    <span className="badge de">
+                                      {details.title_de}
+                                    </span>
+                                  )}
+                                </div>
+                                {details.prose.map((p, i) => (
+                                  <pre className="prose" key={i}>
+                                    {p}
+                                  </pre>
+                                ))}
+                                {details.docs.length > 0 && (
+                                  <div className="docs">
+                                    {details.docs.map((d) => (
+                                      <span className="doc" key={d.docnumber}>
+                                        {d.docnumber}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                                <div className="detail-actions">
+                                  <button
+                                    className="secondary"
+                                    onClick={() => searchOnline(fault.code)}
+                                  >
+                                    Search online ↗
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
                   );
                 })}
               </tbody>
