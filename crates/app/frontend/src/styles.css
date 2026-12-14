@@ -21,18 +21,22 @@ body {
 
 body {
   margin: 0;
-  overflow: hidden; /* only <main> scrolls; the titlebar stays pinned */
-  background: var(--bg);
+  padding: 12px; /* room around the window panel for its shadow */
+  overflow: hidden;
+  background: transparent; /* rounded corners reveal the desktop */
   color: var(--text);
   font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
-/* React mounts here (#root) — this is the flex column: titlebar + main. */
+/* React mounts here (#root): the rounded, outlined main window panel. */
 #root {
   height: 100%;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
 }
 
 /* The one scrollbar: scrolling content area below the fixed titlebar. */

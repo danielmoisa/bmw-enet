@@ -217,7 +217,7 @@ export default function App() {
         onDoubleClick={titlebarDouble}
       >
         <span className="titlebar-title">
-          bmw-enet - OBD/UDS diagnostics
+          bmw-enet
         </span>
         <button
           className="tb"
