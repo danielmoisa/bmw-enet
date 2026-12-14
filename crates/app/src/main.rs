@@ -34,6 +34,34 @@ fn describe(db: &Connection, addr: u16, code: u32) -> Option<String> {
     .ok()
 }
 
+/// Connect and identify the gateway: HSFZ ident string or DoIP routing activation.
+#[tauri::command]
+async fn connect(host: String, protocol: String, target: u16) -> Result<String, String> {
+    match protocol.as_str() {
+        "hsfz" => {
+            if target > 0xFF {
+                return Err(format!("hsfz targets are one byte, got 0x{target:04X}"));
+            }
+            let mut session = hsfz::Session::connect(&host, 0xF4, target as u8)
+                .await
+                .map_err(|e| e.to_string())?;
+            let ident = session.ident().await.map_err(|e| e.to_string())?;
+            Ok(format!("gateway: {ident}"))
+        }
+        "doip" => {
+            let session = DoipSession::connect(&host, 0x0E00, target)
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(format!(
+                "routing activated: tester=0x{:04X} target=0x{:04X}",
+                session.tester_address(),
+                session.target_address()
+            ))
+        }
+        other => Err(format!("unknown protocol: {other}")),
+    }
+}
+
 /// Read DTCs from one module (UDS `0x19 0x02`).
 #[tauri::command]
 async fn read_faults(host: String, protocol: String, target: u16) -> Result<Vec<Fault>, String> {
@@ -77,7 +105,7 @@ async fn read_faults(host: String, protocol: String, target: u16) -> Result<Vec<
 
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![read_faults])
+        .invoke_handler(tauri::generate_handler![connect, read_faults])
         .run(tauri::generate_context!())
         .expect("error while running bmw-enet-app");
 }

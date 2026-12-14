@@ -87,12 +87,33 @@ button {
   cursor: pointer;
 }
 
-button:hover {
+button:hover:not(:disabled) {
   filter: brightness(1.1);
 }
 
-button:active {
+button:active:not(:disabled) {
   transform: translateY(1px);
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+button.secondary {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.conn-summary {
+  color: var(--muted);
+  font-size: 0.85rem;
+  padding-bottom: 0.5rem;
 }
 
 .status {
