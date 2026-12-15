@@ -8,7 +8,7 @@ use serde::Serialize;
 use tauri::State;
 use tokio::sync::Mutex;
 
-/// One fault as the module reports it: 3-byte code plus status byte.
+/// One fault as the ECU reports it: 3-byte code, status, and origin.
 #[derive(Debug, Serialize)]
 struct Fault {
     /// Raw code as three bytes, e.g. `0x101410`.
@@ -17,10 +17,10 @@ struct Fault {
     status: u8,
     /// Fault text for this code at this ECU, when `data/dtc.sqlite` exists.
     description: Option<String>,
-    /// Module (ECU group) this fault is defined for, e.g. `g_motor`.
-    module: Option<String>,
-    /// Sub-ECU variants (comma-separated) carrying this fault, e.g. `mevd172`.
-    sub_ecus: Option<String>,
+    /// ECU that reported the fault (short name), e.g. `DME`.
+    ecu: String,
+    /// Diagnostic address of that ECU — used to look up fault details.
+    addr: u16,
 }
 
 /// Open the fault-text DB read-only (`data/dtc.sqlite`).
@@ -38,16 +38,6 @@ fn describe(db: &Connection, addr: u16, code: u32) -> Option<String> {
         |row| row.get(0),
     )
     .ok()
-}
-
-/// Module + sub-ECU variants for (diagnostic address, code) from `dtc_origin`.
-fn origin(db: &Connection, addr: u16, code: u32) -> (Option<String>, Option<String>) {
-    db.query_row(
-        "SELECT module, sub_ecus FROM dtc_origin WHERE addr=?1 AND code=?2",
-        (i64::from(addr), i64::from(code)),
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )
-    .unwrap_or((None, None))
 }
 
 /// A live connection to the car, held between `connect` and `disconnect`.
@@ -75,29 +65,12 @@ impl DiagSession {
             other => Err(format!("unknown protocol: {other}")),
         }
     }
-
-    async fn request(&mut self, request: &[u8]) -> Result<Vec<u8>, String> {
-        match self {
-            Self::Doip(s) => s
-                .request(request)
-                .await
-                .map(|m| m.data.to_vec())
-                .map_err(|e| e.to_string()),
-            Self::Hsfz(s) => s
-                .request(request)
-                .await
-                .map(|b| b.to_vec())
-                .map_err(|e| e.to_string()),
-        }
-    }
 }
 
 /// The one active session (Fake Car allows a single tester at a time).
 #[derive(Default)]
 struct SessionState {
     session: Option<DiagSession>,
-    /// ECU diagnostic address of the connected target (low byte), for lookups.
-    addr: u16,
 }
 
 #[derive(Default)]
@@ -192,39 +165,86 @@ async fn connect(
 
     let mut guard = state.conn.lock().await;
     guard.session = Some(session);
-    guard.addr = target & 0xFF;
     Ok(info)
 }
 
-/// Read DTCs from the connected module (UDS `0x19 0x02`).
+/// Diagnostic addresses of the ECUs we scan, with their short names.
+///
+/// Drives both the scan and the "ECU" column. An address that isn't populated
+/// on the car simply stays silent and is skipped.
+const ECU_NAMES: &[(u8, &str)] = &[
+    (0x00, "JBBF"), (0x01, "ACSM"), (0x02, "SZL"), (0x06, "TRSVC"),
+    (0x0E, "SVT"), (0x10, "ZGW"), (0x12, "DME"), (0x13, "DME2"),
+    (0x17, "EKPM"), (0x18, "EGS"), (0x19, "LMV"), (0x1C, "ICM"),
+    (0x20, "RDC"), (0x21, "FRR"), (0x29, "DSC"), (0x2A, "EMF"),
+    (0x35, "TBC"), (0x37, "AMP"), (0x3D, "HUD"), (0x40, "CAS"),
+    (0x41, "TMS-L"), (0x42, "TMS-R"), (0x43, "LHM-L"), (0x44, "LHM-R"),
+    (0x56, "FZD"), (0x5D, "KAFAS"), (0x5E, "GWS"), (0x60, "KOMBI"),
+    (0x63, "HU"), (0x64, "PDC"), (0x67, "ZBE"), (0x6D, "SM-FA"),
+    (0x6E, "SM-BF"), (0x72, "FRM"), (0x78, "IHKA"),
+];
+
+/// Short name for a diagnostic address, falling back to the address itself.
+fn ecu_name(addr: u8) -> String {
+    ECU_NAMES
+        .iter()
+        .find(|(a, _)| *a == addr)
+        .map(|(_, name)| (*name).to_string())
+        .unwrap_or_else(|| format!("0x{addr:02X}"))
+}
+
+/// How long to wait for one ECU before treating it as absent.
+const SCAN_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// Turn one module's raw DTC reply into [`Fault`]s.
+fn parse_faults(addr: u8, data: &[u8], codes: Option<&Connection>) -> Vec<Fault> {
+    uds::parse_dtc_records(data)
+        .into_iter()
+        .map(|d| Fault {
+            code: d.code,
+            status: d.status,
+            description: codes.and_then(|db| describe(db, u16::from(addr), d.code)),
+            ecu: ecu_name(addr),
+            addr: u16::from(addr),
+        })
+        .collect()
+}
+
+/// Read DTCs (UDS `0x19 0x02`), tagging each fault with the ECU that
+/// reported it. On HSFZ every known module is scanned in turn; addresses that
+/// don't answer are skipped.
 #[tauri::command]
 async fn read_faults(state: State<'_, AppState>) -> Result<Vec<Fault>, String> {
     let mut guard = state.conn.lock().await;
-    let addr = guard.addr;
     let session = guard
         .session
         .as_mut()
         .ok_or_else(|| "not connected — press Connect first".to_string())?;
     let codes = open_codes();
+    let req = uds::uds_report_dtcs();
 
-    let data = session.request(&uds::uds_report_dtcs()).await?;
-
-    Ok(uds::parse_dtc_records(&data)
-        .into_iter()
-        .map(|d| {
-            let (module, sub_ecus) = codes
-                .as_ref()
-                .map(|db| origin(db, addr, d.code))
-                .unwrap_or((None, None));
-            Fault {
-                code: d.code,
-                status: d.status,
-                description: codes.as_ref().and_then(|db| describe(db, addr, d.code)),
-                module,
-                sub_ecus,
+    match session {
+        DiagSession::Hsfz(s) => {
+            let mut faults = Vec::new();
+            for &(addr, _) in ECU_NAMES {
+                let Some(data) = s
+                    .request_to_timeout(addr, &req, SCAN_TIMEOUT)
+                    .await
+                    .map_err(|e| e.to_string())?
+                else {
+                    continue; // nobody home at this address
+                };
+                faults.extend(parse_faults(addr, &data, codes.as_ref()));
             }
-        })
-        .collect())
+            Ok(faults)
+        }
+        // DoIP routing activation binds us to the single target we activated.
+        DiagSession::Doip(s) => {
+            let reply = s.request(&req).await.map_err(|e| e.to_string())?;
+            let addr = (s.target_address() & 0xFF) as u8;
+            Ok(parse_faults(addr, &reply.data, codes.as_ref()))
+        }
+    }
 }
 
 /// Close the session; only then can the UI return to the connect screen.

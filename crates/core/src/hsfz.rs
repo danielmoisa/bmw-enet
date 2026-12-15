@@ -216,8 +216,17 @@ impl Session {
     /// Gateway acks and alive checks are handled transparently; the UDS
     /// payload of the first diagnostic reply is returned.
     pub async fn request(&mut self, uds: &[u8]) -> Result<Bytes> {
+        self.request_to(self.target, uds).await
+    }
+
+    /// Send a UDS request to an explicit target address.
+    ///
+    /// Replies from a *different* module (a late answer left over from an
+    /// earlier scan step) are skipped, so one timed-out request can never be
+    /// mistaken for the next module's answer.
+    pub async fn request_to(&mut self, target: u8, uds: &[u8]) -> Result<Bytes> {
         let mut payload = BytesMut::with_capacity(2 + uds.len());
-        payload.extend_from_slice(&[self.source, self.target]);
+        payload.extend_from_slice(&[self.source, target]);
         payload.extend_from_slice(uds);
         self.transport
             .send_frame(&Frame::new(control::DIAG, payload.freeze()))
@@ -234,6 +243,14 @@ impl Session {
                             have: frame.payload.len(),
                         });
                     }
+                    if target != FUNCTIONAL_TARGET && frame.payload[0] != target {
+                        tracing::debug!(
+                            from = %format!("0x{:02X}", frame.payload[0]),
+                            want = %format!("0x{target:02X}"),
+                            "ignoring reply from another module"
+                        );
+                        continue;
+                    }
                     return Ok(frame.payload.slice(2..));
                 }
                 control::ACK => {
@@ -246,6 +263,22 @@ impl Session {
                     );
                 }
             }
+        }
+    }
+
+    /// [`request_to`](Self::request_to) with a deadline.
+    ///
+    /// `Ok(None)` means the module stayed silent — the usual case for an
+    /// address that isn't populated on this car.
+    pub async fn request_to_timeout(
+        &mut self,
+        target: u8,
+        uds: &[u8],
+        wait: Duration,
+    ) -> Result<Option<Bytes>> {
+        match timeout(wait, self.request_to(target, uds)).await {
+            Ok(res) => res.map(Some),
+            Err(_) => Ok(None),
         }
     }
 

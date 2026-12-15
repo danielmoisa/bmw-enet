@@ -16,10 +16,10 @@ interface Fault {
   status: number;
   /** Fault text, null when data/dtc.sqlite is absent. */
   description: string | null;
-  /** Module (ECU group), e.g. `g_motor`. */
-  module: string | null;
-  /** Sub-ECU variants, comma-separated, e.g. `mevd172,s63tu_r0`. */
-  sub_ecus: string | null;
+  /** ECU that reported the fault, e.g. `DME`. */
+  ecu: string;
+  /** Diagnostic address of that ECU (used for the details lookup). */
+  addr: number;
 }
 
 /** Vehicle identity decoded from the gateway ident / DID 0xF190 (`connect`). */
@@ -99,7 +99,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [faults, setFaults] = useState<Fault[]>([]);
   const [vehicle, setVehicle] = useState<VehicleInfo | null>(null);
-  const [expanded, setExpanded] = useState<number | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(null);
   const [details, setDetails] = useState<FaultDetails | null>(null);
   const [detailsErr, setDetailsErr] = useState("");
   const [loadingDetails, setLoadingDetails] = useState(false);
@@ -132,10 +132,11 @@ export default function App() {
     try {
       const list = await invoke<Fault[]>("read_faults");
       setFaults(list);
+      const ecus = new Set(list.map((f) => f.ecu));
       setStatus(
         list.length === 0
-          ? "no DTCs reported by this module"
-          : `${list.length} fault(s) from target ${target.toUpperCase()}`,
+          ? "no DTCs reported by any scanned ECU"
+          : `${list.length} fault(s) across ${ecus.size} ECU(s)`,
       );
     } catch (e) {
       setStatus(`error: ${errText(e)}`);
@@ -157,21 +158,22 @@ export default function App() {
     setScreen("connect");
   }
 
-  async function toggleDetails(code: number): Promise<void> {
-    if (expanded === code) {
+  async function toggleDetails(fault: Fault): Promise<void> {
+    const key = `${fault.addr}-${fault.code}`;
+    if (expanded === key) {
       setExpanded(null);
       setDetails(null);
       return;
     }
-    setExpanded(code);
+    setExpanded(key);
     setDetails(null);
     setDetailsErr("");
     setLoadingDetails(true);
     try {
       setDetails(
         await invoke<FaultDetails>("fault_details", {
-          target: parseTarget(target),
-          code,
+          target: fault.addr,
+          code: fault.code,
         }),
       );
     } catch (e) {
@@ -339,7 +341,7 @@ export default function App() {
                 <tr>
                   <th>Code</th>
                   <th>Description</th>
-                  <th>Module / Sub-ECU</th>
+                  <th>ECU</th>
                   <th>Status</th>
                   <th>Raw</th>
                   <th></th>
@@ -348,9 +350,10 @@ export default function App() {
               <tbody>
                 {faults.map((fault) => {
                   const present = (fault.status & 0x01) !== 0;
-                  const open = expanded === fault.code;
+                  const key = `${fault.addr}-${fault.code}`;
+                  const open = expanded === key;
                   return (
-                    <Fragment key={fault.code}>
+                    <Fragment key={key}>
                       <tr>
                         <td className={present ? "fault-present" : "fault-stored"}>
                           {codeHex(fault.code)}
@@ -358,20 +361,7 @@ export default function App() {
                         <td className={fault.description ? undefined : "muted"}>
                           {fault.description || "—"}
                         </td>
-                        <td>
-                          {fault.module ? (
-                            <>
-                              <div>{fault.module}</div>
-                              {fault.sub_ecus && (
-                                <div className="origin-sub">
-                                  {fault.sub_ecus}
-                                </div>
-                              )}
-                            </>
-                          ) : (
-                            <span className="muted">—</span>
-                          )}
-                        </td>
+                        <td>{fault.ecu}</td>
                         <td>{statusLabel(fault.status)}</td>
                         <td className="muted">
                           0x{fault.status.toString(16).padStart(2, "0")}
@@ -379,7 +369,7 @@ export default function App() {
                         <td>
                           <button
                             className="link"
-                            onClick={() => void toggleDetails(fault.code)}
+                            onClick={() => void toggleDetails(fault)}
                           >
                             {open ? "Hide ▲" : "Details ▼"}
                           </button>
