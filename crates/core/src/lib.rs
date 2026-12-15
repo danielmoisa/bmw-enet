@@ -9,6 +9,7 @@
 //! - [`uds`]: OBD-II and UDS request builders and response parsers
 
 pub mod doip;
+pub mod ecu;
 pub mod error;
 pub mod hsfz;
 pub mod session;

@@ -1,5 +1,6 @@
-use anyhow::{Context, bail};
+use anyhow::Context;
 use bmw_enet_core::Session;
+use bmw_enet_core::ecu::{ECU_NAMES, SCAN_TIMEOUT, ecu_name};
 use bmw_enet_core::hsfz;
 use bmw_enet_core::uds;
 use bytes::Bytes;
@@ -39,12 +40,6 @@ struct Conn {
     /// Wire protocol to speak.
     #[arg(long, value_enum, default_value = "doip")]
     protocol: Protocol,
-    /// Tester address in hex (default 0x0E00 for doip, 0xF4 for bmw).
-    #[arg(long, value_parser = parse_hex_u16)]
-    tester: Option<u16>,
-    /// Target address in hex (default 0x0001 for doip, 0xDF = broadcast for bmw).
-    #[arg(long, value_parser = parse_hex_u16)]
-    target: Option<u16>,
 }
 
 /// The wire protocol spoken to the entity.
@@ -64,34 +59,26 @@ struct Resolved {
 }
 
 impl Conn {
-    fn resolve(&self) -> anyhow::Result<Resolved> {
+    /// Addresses and defaults are picked by the protocol — there is nothing
+    /// to configure per-protocol in normal use.
+    fn resolve(&self) -> Resolved {
         match self.protocol {
-            Protocol::Doip => Ok(Resolved {
+            Protocol::Doip => Resolved {
                 host: self
                     .host
                     .clone()
                     .unwrap_or_else(|| "127.0.0.1:13400".to_string()),
-                tester: self.tester.unwrap_or(0x0E00),
-                target: self.target.unwrap_or(0x0001),
-            }),
-            Protocol::Hsfz => {
-                let tester = self.tester.unwrap_or(0x00F4);
-                let target = self.target.unwrap_or(hsfz::FUNCTIONAL_TARGET as u16);
-                if tester > 0xFF || target > 0xFF {
-                    bail!(
-                        "--protocol hsfz uses 1-byte addresses (0x00-0xFF), got \
-                         tester=0x{tester:04X} target=0x{target:04X}"
-                    );
-                }
-                Ok(Resolved {
-                    host: self
-                        .host
-                        .clone()
-                        .unwrap_or_else(|| "127.0.0.1:6801".to_string()),
-                    tester,
-                    target,
-                })
-            }
+                tester: 0x0E00,
+                target: 0x0001,
+            },
+            Protocol::Hsfz => Resolved {
+                host: self
+                    .host
+                    .clone()
+                    .unwrap_or_else(|| "127.0.0.1:6801".to_string()),
+                tester: 0x00F4,
+                target: hsfz::FUNCTIONAL_TARGET as u16,
+            },
         }
     }
 }
@@ -104,7 +91,7 @@ enum DiagSession {
 
 impl DiagSession {
     async fn open(conn: &Conn) -> anyhow::Result<Self> {
-        let r = conn.resolve()?;
+        let r = conn.resolve();
         match conn.protocol {
             Protocol::Doip => {
                 let session = Session::connect(&r.host, r.tester, r.target)
@@ -192,23 +179,44 @@ async fn run_live(args: LiveArgs) -> anyhow::Result<()> {
 }
 
 async fn run_read_dtc(conn: Conn) -> anyhow::Result<()> {
-    // Low byte of the target = ECU diagnostic address (0x12 = DME, …).
-    let addr = conn.resolve()?.target & 0xFF;
     let codes = open_codes();
+    let req = uds::uds_report_dtcs();
+    let mut printed = 0;
 
-    let mut session = DiagSession::open(&conn).await?;
-    let response = session.request(&uds::uds_report_dtcs()).await?;
-
-    let records = uds::parse_dtc_records(&response);
-    if records.is_empty() {
-        println!("no DTCs reported");
-        return Ok(());
+    match DiagSession::open(&conn).await? {
+        // DoIP routing activation binds us to the single target we activated.
+        DiagSession::Doip(mut session) => {
+            let response = session.request(&req).await?;
+            let addr = (session.target_address() & 0xFF) as u8;
+            printed += print_dtcs(addr, &response.data, codes.as_ref());
+        }
+        // HSFZ: ask every known ECU in turn; absent ones stay silent.
+        DiagSession::Hsfz(mut session) => {
+            for &(addr, _) in ECU_NAMES {
+                let Some(response) = session.request_to_timeout(addr, &req, SCAN_TIMEOUT).await?
+                else {
+                    continue; // nobody home at this address
+                };
+                printed += print_dtcs(addr, &response, codes.as_ref());
+            }
+        }
     }
 
-    for r in records {
+    if printed == 0 {
+        println!("no DTCs reported");
+    }
+    Ok(())
+}
+
+/// Print one module's DTC records, tagged with its ECU name. Returns how
+/// many were printed.
+fn print_dtcs(addr: u8, response: &[u8], codes: Option<&rusqlite::Connection>) -> usize {
+    let records = uds::parse_dtc_records(response);
+    let ecu = ecu_name(addr);
+    for r in &records {
         let hex = format!("{:06X}", r.code);
-        let title = codes.as_ref().and_then(|c| {
-            c.query_row(
+        let title = codes.and_then(|db| {
+            db.query_row(
                 "SELECT title_en FROM dtc WHERE addr=?1 AND code=?2",
                 (i64::from(addr), i64::from(r.code)),
                 |row| row.get::<_, String>(0),
@@ -216,11 +224,11 @@ async fn run_read_dtc(conn: Conn) -> anyhow::Result<()> {
             .ok()
         });
         match title {
-            Some(t) => println!("{hex} ({}) — {t}", status_label(r.status)),
-            None => println!("{hex} ({})", status_label(r.status)),
+            Some(t) => println!("{ecu} {hex} ({}) — {t}", status_label(r.status)),
+            None => println!("{ecu} {hex} ({})", status_label(r.status)),
         }
     }
-    Ok(())
+    records.len()
 }
 
 /// Fault texts from a local extract (`data/dtc.sqlite`).
@@ -273,10 +281,6 @@ fn strip_hex_prefix(s: &str) -> &str {
     s.strip_prefix("0x")
         .or_else(|| s.strip_prefix("0X"))
         .unwrap_or(s)
-}
-
-fn parse_hex_u16(s: &str) -> Result<u16, std::num::ParseIntError> {
-    u16::from_str_radix(strip_hex_prefix(s), 16)
 }
 
 fn parse_hex_u8(s: &str) -> Result<u8, std::num::ParseIntError> {

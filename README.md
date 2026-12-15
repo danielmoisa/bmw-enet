@@ -39,8 +39,8 @@ cargo run -p bmw-enet-cli -- routing --protocol hsfz --host 172.25.224.1:6801
 # Poll live OBD-II PIDs
 cargo run -p bmw-enet-cli -- live --protocol hsfz --host 172.25.224.1:6801
 
-# Read diagnostic trouble codes from a specific module
-cargo run -p bmw-enet-cli -- read-dtc --protocol hsfz --host 172.25.224.1:6801 --target 0x12
+# Read diagnostic trouble codes from every module on the bus
+cargo run -p bmw-enet-cli -- read-dtc --protocol hsfz --host 172.25.224.1:6801
 
 # ISO 13400 DoIP (default protocol, port 13400)
 cargo run -p bmw-enet-cli -- routing --host 127.0.0.1:13400
@@ -60,7 +60,7 @@ cargo run -q -p bmw-enet-app
 | --- | --- |
 | `routing` | Connect and identify the gateway (DoIP: routing activation; HSFZ: ident request) |
 | `live` | Poll an OBD-II PID (`--pid 0x0C` = RPM, `--count`, `--interval-ms`) |
-| `read-dtc` | Read DTCs (UDS `0x19 0x02`) from `--target` |
+| `read-dtc` | Read DTCs (UDS `0x19 0x02`) — HSFZ scans every known ECU |
 
 Global flags: `--verbose` (debug logging, or set `RUST_LOG`), `--protocol doip|hsfz`,
-`--host`, `--tester`, `--target` (hex, e.g. `0x12`).
+`--host`. Tester/target addresses are picked automatically from the protocol.
