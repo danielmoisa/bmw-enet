@@ -34,10 +34,8 @@ enum Command {
 /// Connection options shared by diagnostic commands.
 #[derive(Args, Clone)]
 struct Conn {
-    /// Entity address as host:port (default 127.0.0.1:13400, or :6801 with --protocol).
     #[arg(long)]
     host: Option<String>,
-    /// Wire protocol to speak.
     #[arg(long, value_enum, default_value = "doip")]
     protocol: Protocol,
 }
@@ -45,9 +43,7 @@ struct Conn {
 /// The wire protocol spoken to the entity.
 #[derive(Clone, Copy, ValueEnum)]
 enum Protocol {
-    /// ISO 13400 DoIP: routing activation, 2-byte addresses.
     Doip,
-    /// Gateway framing on TCP 6801:  1-byte addresses.
     Hsfz,
 }
 
@@ -119,13 +115,13 @@ impl DiagSession {
 struct LiveArgs {
     #[command(flatten)]
     conn: Conn,
-    /// PID to poll in hex (default 0x0C = engine RPM).
+
     #[arg(long, default_value = "0x0C", value_parser = parse_hex_u8)]
     pid: u8,
-    /// Number of samples to take.
+
     #[arg(long, default_value_t = 10)]
     count: u32,
-    /// Delay between samples, in milliseconds.
+
     #[arg(long, default_value_t = 500)]
     interval_ms: u64,
 }
@@ -182,13 +178,12 @@ async fn run_read_dtc(conn: Conn) -> anyhow::Result<()> {
     let mut printed = 0;
 
     match DiagSession::open(&conn).await? {
-        // DoIP routing activation binds us to the single target we activated.
         DiagSession::Doip(mut session) => {
             let response = session.request(&req).await?;
             let addr = (session.target_address() & 0xFF) as u8;
             printed += print_dtcs(addr, &response.data, codes.as_ref());
         }
-        // HSFZ: ask every known ECU in turn; absent ones stay silent.
+
         DiagSession::Hsfz(mut session) => {
             for &(addr, _) in ECU_NAMES {
                 let Some(response) = session.request_to_timeout(addr, &req, SCAN_TIMEOUT).await?
