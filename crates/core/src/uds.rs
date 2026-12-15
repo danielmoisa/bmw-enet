@@ -59,35 +59,12 @@ pub fn parse_did_ascii(response: &[u8], id: u16) -> Option<String> {
 ///
 /// Response layout: `0x41, 0x0C, A, B`; formula `((A * 256) + B) / 4`.
 pub fn parse_rpm(response: &[u8]) -> Option<f32> {
-    if response.len() >= 4
-        && response[0] == OBD_SERVICE_CURRENT_DATA + 0x40
-        && response[1] == 0x0C
+    if response.len() >= 4 && response[0] == OBD_SERVICE_CURRENT_DATA + 0x40 && response[1] == 0x0C
     {
         let raw = (response[2] as u16) << 8 | response[3] as u16;
         Some(raw as f32 / 4.0)
     } else {
         None
-    }
-}
-
-/// Generic OBD reply: echo of service+0x40, PID, then data bytes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ObdResponse {
-    pub pid: u8,
-    pub data: Bytes,
-}
-
-impl ObdResponse {
-    /// Parse a positive OBD response to `service 0x01`.
-    pub fn decode(response: &[u8]) -> Option<Self> {
-        if response.len() >= 3 && response[0] == OBD_SERVICE_CURRENT_DATA + 0x40 {
-            Some(Self {
-                pid: response[1],
-                data: Bytes::copy_from_slice(&response[2..]),
-            })
-        } else {
-            None
-        }
     }
 }
 
@@ -121,7 +98,9 @@ pub fn parse_dtc_records(response: &[u8]) -> Vec<DtcRecord> {
     }
 
     response[3..]
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|r| DtcRecord {
             code: (r[0] as u32) << 16 | (r[1] as u32) << 8 | r[2] as u32,
             status: r[3],

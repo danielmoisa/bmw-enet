@@ -1,6 +1,6 @@
 use bytes::Bytes;
 
-use crate::doip::payload::{payload_type, AliveCheckRequest, AliveCheckResponse};
+use crate::doip::payload::{AliveCheckRequest, AliveCheckResponse, payload_type};
 use crate::doip::{DiagnosticMessage, RoutingActivationRequest, RoutingActivationResponse};
 use crate::error::{Error, Result};
 use crate::transport::TcpTransport;
@@ -16,13 +16,14 @@ pub struct Session {
 
 impl Session {
     /// Connect and perform routing activation.
-    pub async fn connect(
-        addr: &str,
-        tester_address: u16,
-        target_address: u16,
-    ) -> Result<Self> {
-        Self::connect_with_version(addr, tester_address, target_address, crate::doip::PROTOCOL_VERSION_2012)
-            .await
+    pub async fn connect(addr: &str, tester_address: u16, target_address: u16) -> Result<Self> {
+        Self::connect_with_version(
+            addr,
+            tester_address,
+            target_address,
+            crate::doip::PROTOCOL_VERSION_2012,
+        )
+        .await
     }
 
     /// Like [`connect`](Self::connect) but lets you pin the DoIP protocol version.
@@ -74,7 +75,9 @@ impl Session {
     /// request's answer.
     pub async fn request_to(&mut self, target: u16, uds: &[u8]) -> Result<DiagnosticMessage> {
         let msg = DiagnosticMessage::new(self.tester_address, target, Bytes::copy_from_slice(uds));
-        self.transport.send_frame(&msg.frame(self.protocol_version)).await?;
+        self.transport
+            .send_frame(&msg.frame(self.protocol_version))
+            .await?;
 
         loop {
             let frame = self.transport.recv_frame().await?;
@@ -105,7 +108,9 @@ impl Session {
                     let resp = AliveCheckResponse {
                         source_address: req.source_address,
                     };
-                    self.transport.send_frame(&resp.frame(self.protocol_version)).await?;
+                    self.transport
+                        .send_frame(&resp.frame(self.protocol_version))
+                        .await?;
                     tracing::debug!("alive check answered");
                 }
                 other => {

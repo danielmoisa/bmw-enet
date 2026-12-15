@@ -193,7 +193,7 @@ async fn run_read_dtc(conn: Conn) -> anyhow::Result<()> {
             for &(addr, _) in ECU_NAMES {
                 let Some(response) = session.request_to_timeout(addr, &req, SCAN_TIMEOUT).await?
                 else {
-                    continue; 
+                    continue;
                 };
                 printed += print_dtcs(addr, &response, codes.as_ref());
             }
@@ -256,11 +256,11 @@ fn status_label(status: u8) -> String {
 }
 
 fn print_pid(pid: u8, data: &[u8]) {
-    if pid == 0x0C {
-        if let Some(rpm) = uds::parse_rpm(data) {
-            println!("RPM: {rpm:.0}");
-            return;
-        }
+    if pid == 0x0C
+        && let Some(rpm) = uds::parse_rpm(data)
+    {
+        println!("RPM: {rpm:.0}");
+        return;
     }
     println!("PID 0x{pid:02X}: {data:02X?}");
 }

@@ -278,7 +278,10 @@ mod tests {
             source_address: 0x0001,
         };
         let frame = resp.frame(0x02);
-        assert_eq!(frame.header.payload_type, payload_type::ALIVE_CHECK_RESPONSE);
+        assert_eq!(
+            frame.header.payload_type,
+            payload_type::ALIVE_CHECK_RESPONSE
+        );
         assert_eq!(&frame.payload[..], &[0x00, 0x01]);
     }
 }

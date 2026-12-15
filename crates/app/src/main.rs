@@ -132,7 +132,10 @@ fn decode_vin_year(code: u8) -> Option<u16> {
 fn ident_field(ident: &str, marker: &str) -> Option<String> {
     let i = ident.find(marker)?;
     let rest = &ident[i + marker.len()..];
-    let val: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+    let val: String = rest
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric())
+        .collect();
     (!val.is_empty()).then_some(val)
 }
 
@@ -158,10 +161,10 @@ async fn connect(
     };
 
     // DoIP: read the standard VIN DID (0xF190) after routing activation.
-    if let DiagSession::Doip(s) = &mut session {
-        if let Ok(msg) = s.request(&uds::uds_read_did(0xF190)).await {
-            info = VehicleInfo::from_vin(uds::parse_did_ascii(&msg.data, 0xF190));
-        }
+    if let DiagSession::Doip(s) = &mut session
+        && let Ok(msg) = s.request(&uds::uds_read_did(0xF190)).await
+    {
+        info = VehicleInfo::from_vin(uds::parse_did_ascii(&msg.data, 0xF190));
     }
 
     let mut guard = state.conn.lock().await;
@@ -287,7 +290,8 @@ fn fault_details(target: u16, code: u32) -> Result<FaultDetails, String> {
                 })
             })
             .map_err(|e| e.to_string())?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?
     };
 
     let prose = {
@@ -302,9 +306,12 @@ fn fault_details(target: u16, code: u32) -> Result<FaultDetails, String> {
             )
             .map_err(|e| e.to_string())?;
         let rows = stmt
-            .query_map((i64::from(addr), i64::from(code)), |r| r.get::<_, String>(0))
+            .query_map((i64::from(addr), i64::from(code)), |r| {
+                r.get::<_, String>(0)
+            })
             .map_err(|e| e.to_string())?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?
     };
 
     Ok(FaultDetails {

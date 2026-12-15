@@ -14,10 +14,5 @@ pub use payload::{
     RoutingActivationResponse, payload_type,
 };
 
-/// Default DoIP TCP/UDP port.
-pub const PORT: u16 = 13400;
-
 /// Protocol version we advertise by default (ISO 13400-2:2012).
 pub const PROTOCOL_VERSION_2012: u8 = 0x02;
-/// Protocol version for ISO 13400-2:2019.
-pub const PROTOCOL_VERSION_2019: u8 = 0x03;

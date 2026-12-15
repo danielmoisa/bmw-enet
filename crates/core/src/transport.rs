@@ -1,8 +1,8 @@
-use bytes::{BytesMut, Buf};
+use bytes::BytesMut;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
-use crate::doip::codec::{try_decode, Frame};
+use crate::doip::codec::{Frame, try_decode};
 use crate::error::{Error, Result};
 
 /// Framed DoIP transport over a TCP stream.
@@ -62,10 +62,5 @@ impl TcpTransport {
             }
             self.buf.extend_from_slice(&chunk[..n]);
         }
-    }
-
-    /// Read the next frame, or `None` if the peer sent an empty payload frame.
-    pub fn buffered_len(&self) -> usize {
-        self.buf.remaining()
     }
 }

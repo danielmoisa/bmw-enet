@@ -357,7 +357,6 @@ dependencies = [
  "clap",
  "rusqlite",
  "tokio",
- "tracing",
  "tracing-subscriber",
 ]
 
