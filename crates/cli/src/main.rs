@@ -59,8 +59,6 @@ struct Resolved {
 }
 
 impl Conn {
-    /// Addresses and defaults are picked by the protocol — there is nothing
-    /// to configure per-protocol in normal use.
     fn resolve(&self) -> Resolved {
         match self.protocol {
             Protocol::Doip => Resolved {
@@ -195,7 +193,7 @@ async fn run_read_dtc(conn: Conn) -> anyhow::Result<()> {
             for &(addr, _) in ECU_NAMES {
                 let Some(response) = session.request_to_timeout(addr, &req, SCAN_TIMEOUT).await?
                 else {
-                    continue; // nobody home at this address
+                    continue; 
                 };
                 printed += print_dtcs(addr, &response, codes.as_ref());
             }

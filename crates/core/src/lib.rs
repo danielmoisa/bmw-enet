@@ -1,7 +1,6 @@
 //! Core library for a read-only OBD/UDS diagnostics tool over DoIP
 //! (ISO 13400), aimed at BMW F/G-series style ENET adapters.
 //!
-//! Layers, bottom-up:
 //! - [`doip`]: ISO 13400 frame header + payload encoding/decoding (pure, unit-tested)
 //! - [`transport`]: ISO 13400 framing over `TcpStream`
 //! - [`session`]: routing activation + diagnostic request/response (ISO 13400)
