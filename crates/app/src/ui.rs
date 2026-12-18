@@ -251,7 +251,7 @@ impl AppModel {
     /// Open the browser on a fault-code search — the offline DB has no
     /// workshop instructions, the web does.
     fn search_online(code: u32) {
-        let url = format!("https://www.google.com/search?q=BMW%20{code:06X}%20fault%20code");
+        let url = format!("https://www.duckduckgo.com/search?q=BMW%20{code:06X}%20fault%20code");
         if let Err(err) = open::that_detached(&url) {
             eprintln!("could not open a browser: {err}");
         }
