@@ -7,6 +7,8 @@ use bytes::Bytes;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use tokio::time::{Duration, sleep};
 
+const SQLITE_DB_DATA: &str = "data/dtc.sqlite";
+
 #[derive(Parser)]
 #[command(
     name = "cli",
@@ -227,7 +229,7 @@ fn print_dtcs(addr: u8, response: &[u8], codes: Option<&rusqlite::Connection>) -
 /// Fault texts from a local extract (`data/dtc.sqlite`).
 /// Missing file = raw codes only.
 fn open_codes() -> Option<rusqlite::Connection> {
-    let path = std::env::var("BMW_ENET_DTC").unwrap_or_else(|_| "data/dtc.sqlite".into());
+    let path = std::env::var("BMW_ENET_DTC").unwrap_or_else(|_| SQLITE_DB_DATA.into());
     rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()
 }
 

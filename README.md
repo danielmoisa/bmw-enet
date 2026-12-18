@@ -30,6 +30,13 @@ cargo build --workspace
 cargo test --workspace
 ```
 
+The UI app is pure Rust (GPUI). On Debian/Ubuntu
+it needs a few system libraries to build:
+
+```bash
+sudo apt install libxkbcommon-x11-dev libx11-xcb-dev libudev-dev libasound2-dev
+```
+
 ## Usage
 
 ```bash
