@@ -271,7 +271,7 @@ impl AppModel {
             .justify_center()
             .gap_4()
             .child(Label::new("BMW ENET diagnostics"))
-            .child(Label::new("Read-only OBD over Ethernet (Fake Car only)").text_color(muted))
+            .child(Label::new("OBD over Ethernet").text_color(muted))
             .child(
                 div()
                     .v_flex()
@@ -577,12 +577,18 @@ impl Render for AppModel {
             Screen::Faults => self.render_faults(cx).into_any_element(),
         };
 
-        // Window title bar with minimize / maximize / close, then the screen.
         div()
             .size_full()
             .flex()
             .flex_col()
             .child(TitleBar::new().child(Label::new("bmw-enet")))
-            .child(content)
+            .child(
+                div()
+                    .id("main")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(content),
+            )
     }
 }
