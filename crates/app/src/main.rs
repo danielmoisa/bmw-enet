@@ -12,11 +12,13 @@ use bmw_enet_core::{hsfz, uds};
 use rusqlite::{Connection, OpenFlags};
 use tokio::{runtime::Runtime, sync::Mutex};
 
-use gpui_kit::component::TitleBar;
 use gpui_kit::component::theme::{Theme, ThemeMode};
+use gpui_kit::component::{ThemeRegistry, TitleBar};
 use gpui_kit::*;
 
 const SQLITE_DB_DATA: &str = "data/dtc.sqlite";
+const THEME_JSON: &str = include_str!("themes/ayu.json");
+const DARK_THEME_NAME: &str = "Ayu Dark";
 
 /// One fault as the ECU reports it: 3-byte code, status, and origin.
 #[derive(Clone, Debug)]
@@ -318,6 +320,18 @@ fn main() {
 
     application().with_assets(assets::Assets).run(move |cx| {
         init(cx);
+        ThemeRegistry::global_mut(cx)
+            .load_themes_from_str(THEME_JSON)
+            .expect("bundled theme");
+        if let Some(theme) = ThemeRegistry::global(cx)
+            .themes()
+            .get(DARK_THEME_NAME)
+            .cloned()
+        {
+            Theme::update(cx, |current| current.apply_config(&theme));
+        } else {
+            Theme::change(ThemeMode::Dark, None, cx);
+        }
 
         let options = WindowOptions {
             titlebar: Some(TitlebarOptions {
@@ -337,7 +351,5 @@ fn main() {
             move |window, cx| cx.new(|cx| ui::AppModel::new(shared.clone(), window, cx))
         })
         .detach_and_log_err(cx);
-
-        Theme::change(ThemeMode::Dark, None, cx);
     });
 }

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use gpui_kit::base::{IndexPath, StyledExt};
 use gpui_kit::component::{
-    ActiveTheme, TitleBar,
+    ActiveTheme, Icon, IconName, Sizable as _, TITLE_BAR_HEIGHT, TitleBar,
     button::{Button, ButtonVariants},
     input::{Input, InputState},
     label::Label,
@@ -557,6 +557,55 @@ impl AppModel {
     }
 }
 
+/// One title-bar window button (minimize, maximize/restore, close).
+fn title_button(
+    id: &'static str,
+    label: &'static str,
+    icon: IconName,
+    close: bool,
+    on_click: impl Fn(&mut Window) + 'static,
+    cx: &App,
+) -> impl IntoElement {
+    let hover_bg = if close {
+        cx.theme().danger
+    } else {
+        cx.theme().secondary_hover
+    };
+    let active_bg = if close {
+        cx.theme().danger_active
+    } else {
+        cx.theme().secondary_active
+    };
+    let hover_fg = if close {
+        cx.theme().danger_foreground
+    } else {
+        cx.theme().secondary_foreground
+    };
+
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label)
+        .flex()
+        .w(TITLE_BAR_HEIGHT)
+        .h_full()
+        .flex_shrink_0()
+        .justify_center()
+        .items_center()
+        .cursor_pointer()
+        .hover(move |style| style.bg(hover_bg).text_color(hover_fg))
+        .active(move |style| style.bg(active_bg).text_color(hover_fg))
+        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+            window.prevent_default();
+            cx.stop_propagation();
+        })
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            on_click(window);
+        })
+        .child(Icon::new(icon).small())
+}
+
 /// A small pill used for the detail flags.
 fn badge(text: &str, border: Hsla, color: Hsla) -> Div {
     div()
@@ -571,17 +620,59 @@ fn badge(text: &str, border: Hsla, color: Hsla) -> Div {
 }
 
 impl Render for AppModel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let content = match self.screen {
             Screen::Connect => self.render_connect(cx).into_any_element(),
             Screen::Faults => self.render_faults(cx).into_any_element(),
         };
+        let maximized = window.is_maximized();
+        let (max_icon, max_label) = if maximized {
+            (IconName::WindowRestore, "Restore")
+        } else {
+            (IconName::WindowMaximize, "Maximize")
+        };
 
         div()
             .size_full()
+            .bg(cx.theme().background)
             .flex()
             .flex_col()
-            .child(TitleBar::new().child(Label::new("bmw-enet")))
+            .child(
+                TitleBar::new()
+                    .window_controls(false)
+                    .child(Label::new("bmw-enet"))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .h_full()
+                            .flex_shrink_0()
+                            .child(title_button(
+                                "win-minimize",
+                                "Minimize",
+                                IconName::WindowMinimize,
+                                false,
+                                |window| window.minimize_window(),
+                                cx,
+                            ))
+                            .child(title_button(
+                                "win-maximize",
+                                max_label,
+                                max_icon,
+                                false,
+                                |window| window.zoom_window(),
+                                cx,
+                            ))
+                            .child(title_button(
+                                "win-close",
+                                "Close",
+                                IconName::WindowClose,
+                                true,
+                                |window| window.remove_window(),
+                                cx,
+                            )),
+                    ),
+            )
             .child(
                 div()
                     .id("main")
