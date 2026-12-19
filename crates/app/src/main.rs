@@ -146,9 +146,7 @@ impl DiagSession {
 
 /// Everything the UI shares with the tokio-side diagnostic tasks.
 pub struct Shared {
-    /// The one active session (Fake Car allows a single tester at a time).
     pub session: Mutex<Option<DiagSession>>,
-    /// Runs the core's tokio-based I/O — GPUI's executor cannot poll it.
     pub rt: Runtime,
 }
 
@@ -156,9 +154,7 @@ pub struct Shared {
 #[derive(Debug, Default)]
 pub struct VehicleInfo {
     pub vin: Option<String>,
-    /// Model year decoded from VIN position 10 (A = 2010 … Y = 2030).
     pub year: Option<u16>,
-    /// Gateway MAC from the HSFZ ident string, when present.
     pub mac: Option<String>,
 }
 
