@@ -17,8 +17,8 @@ use gpui_kit::component::{ThemeRegistry, TitleBar};
 use gpui_kit::*;
 
 const SQLITE_DB_DATA: &str = "data/dtc.sqlite";
-const THEME_JSON: &str = include_str!("themes/ayu.json");
-const DARK_THEME_NAME: &str = "Ayu Dark";
+const THEME_JSON: &str = include_str!("themes/default.json");
+const DARK_THEME_NAME: &str = "Carbon Dark";
 
 /// One fault as the ECU reports it: 3-byte code, status, and origin.
 #[derive(Clone, Debug)]

@@ -12,6 +12,7 @@ use gpui_kit::component::{
     searchable_list::SearchableVec,
     select::{Select, SelectState},
 };
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::{
@@ -32,7 +33,6 @@ enum Screen {
     Faults,
 }
 
-/// The whole UI: connection form, live session, and the fault table.
 pub struct AppModel {
     shared: Arc<Shared>,
     host: Entity<InputState>,
@@ -40,11 +40,9 @@ pub struct AppModel {
     select: Entity<SelectState<SearchableVec<String>>>,
     screen: Screen,
     status: String,
-    /// True when `status` reports a failure rather than progress.
     status_error: bool,
     vehicle: Option<VehicleInfo>,
     faults: Vec<Fault>,
-    /// The fault whose details panel is open, as `(addr, code)`.
     details_key: Option<(u16, u32)>,
     details: Option<Result<FaultDetails, String>>,
     details_loading: bool,
@@ -324,7 +322,6 @@ impl AppModel {
     }
 
     fn render_faults(&self, cx: &mut Context<Self>) -> Div {
-        let background = cx.theme().background;
         let foreground = cx.theme().foreground;
         let border = cx.theme().border;
         let selected = cx.theme().secondary;
@@ -375,11 +372,13 @@ impl AppModel {
                 let row = div()
                     .id(("fault", ix))
                     .flex()
+                    .w_full()
                     .items_center()
                     .gap_3()
                     .p_2()
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_details(key, cx)))
+                    .when(expanded, |this| this.bg(selected))
                     .child(
                         div().w_24().child(
                             Label::new(code_hex(fault.code))
@@ -393,18 +392,17 @@ impl AppModel {
                         fault.description.clone().unwrap_or_else(|| "—".to_string()),
                     )));
 
-                if expanded {
-                    row.bg(selected).child(self.render_details(fault, cx))
-                } else {
-                    row
-                }
+                div()
+                    .v_flex()
+                    .w_full()
+                    .child(row)
+                    .when(expanded, |this| this.child(self.render_details(fault, cx)))
             }));
 
         div()
             .flex_1()
             .flex()
             .flex_col()
-            .bg(background)
             .text_color(foreground)
             .child(
                 div()
@@ -461,6 +459,7 @@ impl AppModel {
         let body = if self.details_loading {
             vec![
                 div()
+                    .w_full()
                     .child(Label::new("loading details…").text_color(muted))
                     .into_any_element(),
             ]
@@ -468,85 +467,83 @@ impl AppModel {
             match &self.details {
                 None => vec![
                     div()
+                        .w_full()
                         .child(Label::new("no details loaded").text_color(muted))
                         .into_any_element(),
                 ],
                 Some(Err(err)) => vec![
                     div()
+                        .w_full()
                         .child(Label::new(err.clone()).text_color(danger))
                         .into_any_element(),
                 ],
                 Some(Ok(details)) => {
-                    let mut parts: Vec<AnyElement> = Vec::new();
                     let code = fault.code;
 
-                    let mut flags = div().flex().flex_wrap().gap_2().items_center();
+                    // Row 1: flags, doc chips and the online-reference button,
+                    // flowing horizontally across the full width.
+                    let mut meta = div().flex().flex_wrap().items_center().gap_2().w_full();
                     if let Some(relevance) = details.relevance {
-                        flags =
-                            flags.child(badge(&format!("relevance {relevance}"), border, muted));
+                        meta = meta.child(badge(&format!("relevance {relevance}"), border, muted));
                     }
                     if details.safety {
-                        flags = flags.child(badge("safety-relevant", danger, danger));
+                        meta = meta.child(badge("safety-relevant", danger, danger));
                     }
                     if let Some(false_fault) = &details.false_fault {
-                        flags = flags.child(badge(
+                        meta = meta.child(badge(
                             &format!("false fault: {false_fault}"),
                             border,
                             muted,
                         ));
                     }
-                    flags = flags.child(
+                    for doc in &details.docs {
+                        meta = meta.child(
+                            div()
+                                .px_2()
+                                .py_1()
+                                .border_1()
+                                .border_color(border)
+                                .rounded_md()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(Label::new(doc.clone())),
+                        );
+                    }
+                    meta = meta.child(
                         Button::new("search-online")
                             .secondary()
                             .label("Search online")
                             .on_click(cx.listener(move |_, _, _, _| Self::search_online(code))),
                     );
-                    parts.push(flags.into_any_element());
 
+                    // Row 2: the fault prose, full width.
+                    let mut prose = div().v_flex().gap_1().w_full();
+                    let mut has_prose = false;
                     for text in &details.prose {
                         for line in text.split('\n') {
                             if line.trim().is_empty() {
                                 continue;
                             }
-                            parts.push(
-                                div()
-                                    .text_sm()
-                                    .child(Label::new(line.to_string()))
-                                    .into_any_element(),
+                            has_prose = true;
+                            prose = prose.child(
+                                div().w_full().text_sm().child(Label::new(line.to_string())),
                             );
                         }
                     }
-
-                    if !details.docs.is_empty() {
-                        parts.push(
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .gap_2()
-                                .children(details.docs.iter().map(|doc| {
-                                    div()
-                                        .px_2()
-                                        .py_1()
-                                        .border_1()
-                                        .border_color(border)
-                                        .rounded_md()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(Label::new(doc.clone()))
-                                }))
-                                .into_any_element(),
-                        );
+                    if !has_prose {
+                        prose = prose.child(Label::new("—").text_color(muted));
                     }
-                    parts
+
+                    vec![meta.into_any_element(), prose.into_any_element()]
                 }
             }
         };
 
         div()
             .v_flex()
+            .w_full()
             .gap_3()
             .p_3()
-            .ml_6()
             .mt_1()
             .border_1()
             .border_color(border)
@@ -634,7 +631,6 @@ impl Render for AppModel {
 
         div()
             .size_full()
-            .bg(cx.theme().background)
             .flex()
             .flex_col()
             .child(
